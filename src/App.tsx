@@ -15,7 +15,9 @@ import { VerifyHandoverModal } from './components/VerifyHandoverModal.tsx';
 import { MyRequestsView } from './components/MyRequestsView.tsx';
 import { MyDonationsView } from './components/MyDonationsView.tsx';
 import { RunnerRunsView } from './components/RunnerRunsView.tsx';
+import { ModalShell } from './components/ModalShell.tsx';
 import { ToastContainer } from './components/Toast.tsx';
+import { isDonationExpired } from './domain/rules.ts';
 import { Donation } from './types/index.ts';
 import {
   Search,
@@ -57,9 +59,15 @@ const FoodSaverApp: React.FC = () => {
     addToast,
   } = useStore();
 
-  const [currentTab, setCurrentTab] = useState<
+  const [requestedTab, setCurrentTab] = useState<
     'feed' | 'map' | 'my-claims' | 'my-donations' | 'runner' | 'admin'
   >('feed');
+  const tabRoles = { "my-claims": "RECEIVER", "my-donations": "DONOR", runner: "RUNNER", admin: "ADMIN" } as const;
+  const requiredRole = requestedTab in tabRoles ? tabRoles[requestedTab as keyof typeof tabRoles] : undefined;
+  const currentTab = requiredRole && requiredRole !== currentUser?.role ? "feed" : requestedTab;
+  React.useEffect(() => {
+    if (currentTab !== requestedTab) setCurrentTab(currentTab);
+  }, [currentTab, requestedTab]);
 
   // Device Geolocation state
   const [isLocating, setIsLocating] = useState(false);
@@ -111,7 +119,7 @@ const FoodSaverApp: React.FC = () => {
     if (requestedReviewDonationId) {
       const found = donations.find((d) => d.id === requestedReviewDonationId);
       if (found) {
-        setReviewDonation(found);
+        setReviewDonation(found.id);
         setSelectedDonation(null);
       }
       setRequestedReviewDonationId(null);
@@ -125,28 +133,35 @@ const FoodSaverApp: React.FC = () => {
   const [statusFilter, setStatusFilter] = useState<'available' | 'all'>('available');
 
   // Modal states
-  const [selectedDonation, setSelectedDonation] = useState<Donation | null>(null);
-  const [reviewDonation, setReviewDonation] = useState<Donation | null>(null);
+  const [selectedDonationId, setSelectedDonation] = useState<string | null>(null);
+  const selectedDonation = donations.find((d) => d.id === selectedDonationId) ?? null;
+  const [reviewDonationId, setReviewDonation] = useState<string | null>(null);
+  const reviewDonation = currentUser?.role === "DONOR"
+    ? donations.find((d) => d.id === reviewDonationId && d.donor_id === currentUser.id) ?? null
+    : null;
   const [isCreatingDonation, setIsCreatingDonation] = useState(false);
   const [activeTrackingId, setActiveTrackingId] = useState<string | null>(null);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatDonation, setChatDonation] = useState<Donation | null>(null);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
+  const [profileUserId, setProfileUserId] = useState<string | null>(null);
   const [isAuthOpen, setIsAuthOpen] = useState(false);
   const [isVerifyHandoverOpen, setIsVerifyHandoverOpen] = useState(false);
   const [verifyDonationId, setVerifyDonationId] = useState<string | null>(null);
 
   // Active tracking record for map or banners
-  const currentActiveTracking = trackingRecords.find(
+  const participantTracking = trackingRecords.filter((t) => currentUser &&
+    [t.receiver_id, t.donor_id, t.otp_holder_id].includes(currentUser.id)
+  );
+  const currentActiveTracking = participantTracking.find(
     (t) =>
-      t.pickup_status === 'EN_ROUTE' &&
-      (t.receiver_id === currentUser?.id || t.donor_id === currentUser?.id)
+      t.pickup_status === 'EN_ROUTE'
   );
 
   // Filter donations
   const filteredDonations = donations.filter((d) => {
     // Status
-    if (statusFilter === 'available' && d.status !== 'AVAILABLE') return false;
+    if (statusFilter === 'available' && (d.status !== 'AVAILABLE' || isDonationExpired(d.expiry_time))) return false;
 
     // Emergency
     if (filterEmergencyOnly && !d.is_emergency) return false;
@@ -173,6 +188,7 @@ const FoodSaverApp: React.FC = () => {
       <Navbar
         currentTab={currentTab}
         setCurrentTab={setCurrentTab}
+        onOpenProfile={() => setProfileUserId(currentUser?.id ?? null)}
         onOpenCreateDonation={() => setIsCreatingDonation(true)}
         onOpenNotifications={() => setIsNotificationsOpen(true)}
         onOpenAuth={() => setIsAuthOpen(true)}
@@ -187,8 +203,6 @@ const FoodSaverApp: React.FC = () => {
         onOpenLiveTracking={() => {
           if (currentActiveTracking) {
             setActiveTrackingId(currentActiveTracking.id);
-          } else if (trackingRecords.length > 0) {
-            setActiveTrackingId(trackingRecords[0].id);
           } else {
             addToast({
               title: 'No Active Dispatches',
@@ -233,6 +247,20 @@ const FoodSaverApp: React.FC = () => {
 
       {/* Main View Area */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
+        {currentTab === 'feed' && (
+          <section aria-label="Donation impact" className="mb-5 grid grid-cols-3 gap-2 rounded-2xl border border-[#E8DEC9] bg-white p-4 text-center">
+            {[
+              ['Listings shared', donations.length],
+              ['Donations collected', donations.filter((d) => d.status === 'PICKED_UP').length],
+              ['Receivers served', new Set(claims.filter((c) => c.status === 'COMPLETED').map((c) => c.receiver_id)).size],
+            ].map(([label, count]) => (
+              <div key={label}>
+                <p className="font-display text-2xl font-bold text-[#2D6A4F]">{count}</p>
+                <p className="text-xs text-[#4E4035]">{label}</p>
+              </div>
+            ))}
+          </section>
+        )}
         {/* TAB 1: Discover Feed */}
         {currentTab === 'feed' && (
           <div className="space-y-8 animate-in fade-in duration-150">
@@ -463,9 +491,9 @@ const FoodSaverApp: React.FC = () => {
                     <DonationCard
                       key={donation.id}
                       donation={donation}
-                      onSelect={(d) => setSelectedDonation(d)}
-                      onClaim={(d) => setSelectedDonation(d)}
-                      onManageClaims={(d) => setReviewDonation(d)}
+                      onSelect={(d) => setSelectedDonation(d.id)}
+                      onClaim={(d) => setSelectedDonation(d.id)}
+                      onManageClaims={(d) => setReviewDonation(d.id)}
                     />
                   ))}
                 </div>
@@ -489,7 +517,7 @@ const FoodSaverApp: React.FC = () => {
             </div>
 
             <MapView
-              onSelectDonation={(d) => setSelectedDonation(d)}
+              onSelectDonation={(d) => setSelectedDonation(d.id)}
               activeTracking={currentActiveTracking}
             />
           </div>
@@ -497,7 +525,7 @@ const FoodSaverApp: React.FC = () => {
 
         {/* TAB 3: Receiver Requests */}
         {currentTab === 'my-claims' && (
-          <MyRequestsView
+          <MyRequestsView key={currentUser?.id}
             onOpenTracking={(id) => setActiveTrackingId(id)}
             onOpenChat={(donation) => {
               setChatDonation(donation);
@@ -515,8 +543,8 @@ const FoodSaverApp: React.FC = () => {
         {currentTab === 'my-donations' && (
           <MyDonationsView
             onOpenCreate={() => setIsCreatingDonation(true)}
-            onSelectDonation={(d) => setSelectedDonation(d)}
-            onManageClaims={(d) => setReviewDonation(d)}
+            onSelectDonation={(d) => setSelectedDonation(d.id)}
+            onManageClaims={(d) => setReviewDonation(d.id)}
             onOpenTracking={(id) => setActiveTrackingId(id)}
             onVerifyHandover={(donationId) => {
               setVerifyDonationId(donationId);
@@ -587,11 +615,10 @@ const FoodSaverApp: React.FC = () => {
         )}
 
         <button
+          disabled={!currentActiveTracking}
           onClick={() => {
             if (currentActiveTracking) {
               setActiveTrackingId(currentActiveTracking.id);
-            } else if (trackingRecords.length > 0) {
-              setActiveTrackingId(trackingRecords[0].id);
             }
           }}
           className={`flex flex-col items-center gap-1 p-1 transition-colors ${
@@ -645,11 +672,12 @@ const FoodSaverApp: React.FC = () => {
 
       {/* Modals & Drawers */}
       <DonationDetailModal
+        key={JSON.stringify([selectedDonationId, currentUser?.id])}
         donation={selectedDonation}
         onClose={() => setSelectedDonation(null)}
         onOpenManageClaims={(d) => {
           setSelectedDonation(null);
-          setReviewDonation(d);
+          setReviewDonation(d.id);
         }}
         onOpenChat={(d) => {
           setSelectedDonation(null);
@@ -672,7 +700,7 @@ const FoodSaverApp: React.FC = () => {
         }}
       />
 
-      {isCreatingDonation && (
+      {isCreatingDonation && currentUser?.role === "DONOR" && (
         <CreateDonationModal
           onClose={() => setIsCreatingDonation(false)}
           onSuccess={(id) => {
@@ -682,7 +710,7 @@ const FoodSaverApp: React.FC = () => {
         />
       )}
 
-      {activeTrackingId && (
+      {participantTracking.some((t) => t.id === activeTrackingId) && activeTrackingId && (
         <PickupTrackingModal
           trackingId={activeTrackingId}
           onClose={() => setActiveTrackingId(null)}
@@ -691,6 +719,7 @@ const FoodSaverApp: React.FC = () => {
 
       {isChatOpen && (
         <ChatModal
+          key={currentUser?.id}
           onClose={() => {
             setIsChatOpen(false);
             setChatDonation(null);
@@ -707,7 +736,7 @@ const FoodSaverApp: React.FC = () => {
             setIsNotificationsOpen(false);
             if (type === 'claims' || type === 'donation') {
               const d = donations.find((x) => x.id === id);
-              if (d) setReviewDonation(d);
+              if (d) setReviewDonation(d.id);
             } else if (type === 'requests') {
               setCurrentTab(currentUser?.role === 'RUNNER' ? 'runner' : 'my-claims');
             } else if (type === 'runner') {
@@ -720,9 +749,36 @@ const FoodSaverApp: React.FC = () => {
         />
       )}
 
+      {currentUser && profileUserId === currentUser.id && (
+        <ModalShell onClose={() => setProfileUserId(null)} labelledBy="profile-title" maxWidth="max-w-md">
+          <div className="space-y-4 p-6">
+            <div className="flex items-start justify-between gap-3">
+              <h2 id="profile-title" className="font-display text-2xl font-bold">Your profile</h2>
+              <button type="button" onClick={() => setProfileUserId(null)}
+                className="rounded-xl border border-[#E8DEC9] px-3 py-1 text-sm">Close</button>
+            </div>
+            <dl className="space-y-3 text-sm">
+              {[
+                ['Name', currentUser.full_name],
+                ['Role', currentUser.role === 'RUNNER' ? 'Rescue Runner' : currentUser.role],
+                ['Organization', currentUser.organization_name],
+                ['Email', currentUser.email],
+                ['Phone', currentUser.phone_number],
+                ['Address', [currentUser.address, currentUser.city].filter(Boolean).join(', ')],
+              ].filter(([, value]) => value).map(([label, value]) => (
+                <div key={label}>
+                  <dt className="text-[#7E7063]">{label}</dt>
+                  <dd className="font-semibold break-words">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        </ModalShell>
+      )}
+
       {isAuthOpen && <AuthModal onClose={() => setIsAuthOpen(false)} />}
 
-      {isVerifyHandoverOpen && (
+      {isVerifyHandoverOpen && currentUser?.role === "DONOR" && (
         <VerifyHandoverModal
           initialDonationId={verifyDonationId}
           onClose={() => {

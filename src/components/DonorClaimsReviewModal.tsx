@@ -185,6 +185,10 @@ export const DonorClaimsReviewModal: React.FC<DonorClaimsReviewModalProps> = ({
                       </span>
                     )}
 
+                    {claim.receiver_phone && (
+                      <p className="text-xs text-[#7E7063]">Phone: {maskPhoneNumber(claim.receiver_phone)}</p>
+                    )}
+
                     {claim.pickup_mode === 'RUNNER' && (
                       <span className="mt-1.5 inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-[#EFF6FF] text-[#2563EB] border border-[#2563EB]/20">
                         Rescue Runner requested

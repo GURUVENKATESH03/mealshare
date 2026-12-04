@@ -18,8 +18,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose }) => {
   const [orgName, setOrgName] = useState('');
   // Public signup can choose Donor, Receiver, or Rescue Runner. ADMIN is never self-assignable.
   const [role, setRole] = useState<'DONOR' | 'RECEIVER' | 'RUNNER'>('RECEIVER');
-  const [address, setAddress] = useState('742 Folsom St');
-  const [city, setCity] = useState('San Francisco');
+  const [address, setAddress] = useState('');
+  const [city, setCity] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSignUp = (e: React.FormEvent) => {
@@ -220,6 +220,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose }) => {
               />
             </div>
 
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label className="text-xs font-semibold text-[#1E1611]">
+                Street address
+                <input required autoComplete="street-address" value={address} onChange={(e) => setAddress(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#E8DEC9] bg-white px-3 py-2" />
+              </label>
+              <label className="text-xs font-semibold text-[#1E1611]">
+                City
+                <input required autoComplete="address-level2" value={city} onChange={(e) => setCity(e.target.value)}
+                  className="mt-1 w-full rounded-xl border border-[#E8DEC9] bg-white px-3 py-2" />
+              </label>
+            </div>
             <div>
               <label className="block text-xs font-semibold text-[#1E1611] mb-1">Phone Number (Private) *</label>
               <input

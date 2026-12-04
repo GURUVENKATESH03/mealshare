@@ -1,3 +1,31 @@
+import type { Conversation, Donation, DonationRequest } from '../types/index.ts';
+
+export function getConversationParticipants(conversation: Conversation): string[] {
+  if (conversation.participant_ids) return conversation.participant_ids;
+  if (conversation.donor_id !== conversation.receiver_id) {
+    return [conversation.donor_id, conversation.receiver_id];
+  }
+
+  return [...new Set([conversation.donor_id, ...conversation.messages.map((message) => message.sender_id)])];
+}
+
+export function expireAvailableDonations(donations: Donation[], claims: DonationRequest[], now: number) {
+  const expiredIds = new Set(donations
+    .filter((donation) => donation.status === 'AVAILABLE' && isDonationExpired(donation.expiry_time, now))
+    .map((donation) => donation.id));
+  if (!expiredIds.size) return null;
+
+  const updatedAt = new Date(now).toISOString();
+  return {
+    donations: donations.map((donation): Donation => expiredIds.has(donation.id)
+      ? { ...donation, status: 'EXPIRED', updated_at: updatedAt }
+      : donation),
+    claims: claims.map((claim): DonationRequest => claim.status === 'PENDING' && expiredIds.has(claim.donation_id)
+      ? { ...claim, status: 'CANCELLED' }
+      : claim),
+  };
+}
+
 /**
  * Core domain rules, state machines, and pure calculations for FoodSaver
  * Strict adherence to the FoodSaver Specification v2.0

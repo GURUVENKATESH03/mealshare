@@ -1,0 +1,176 @@
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { getAvailableListings, getListingImageUrl, isListingDisplayable, type PublicListing } from '../services/listings.ts';
+import { claimDonation, requestCourier } from '../services/marketplace.ts';
+import { calculateDistanceKm } from '../domain/rules.ts';
+import { getSupabaseClient } from '../services/supabase.ts';
+
+const ListingMap = lazy(() => import('./ListingMap.tsx').then(module => ({ default: module.ListingMap })));
+
+export function AvailableListings({ role, revision, onRequested, openMap = 0, dataSaver = false }: { role: string; revision: number; onRequested: () => void; openMap?: number; dataSaver?: boolean }) {
+  const [listings, setListings] = useState<PublicListing[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [claiming, setClaiming] = useState<string | null>(null);
+  const [notice, setNotice] = useState('');
+  const [pickupModes, setPickupModes] = useState<Record<string, 'SELF' | 'RUNNER'>>({});
+  const [dropoffAddresses, setDropoffAddresses] = useState<Record<string, string>>({});
+  const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('');
+  const [showMap, setShowMap] = useState(false);
+  const [position, setPosition] = useState<{ latitude: number; longitude: number } | null>(null);
+  const [radius, setRadius] = useState(10);
+  const [sort, setSort] = useState<'expiry' | 'nearest'>('expiry');
+  const [reportId, setReportId] = useState<string | null>(null);
+  const [reportReason, setReportReason] = useState('');
+  const [reportCategory, setReportCategory] = useState('');
+  const [reporting, setReporting] = useState(false);
+  const [savedIds, setSavedIds] = useState<string[]>([]);
+  const [savedOnly, setSavedOnly] = useState(false);
+  const [savingId, setSavingId] = useState<string | null>(null);
+  const [clock, setClock] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setClock(Date.now()), 30000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getSupabaseClient().rpc('mealshare_saved_listing_ids').then(({ data, error }) => {
+      if (!active) return;
+      if (error || !Array.isArray(data)) setError('Could not load saved food.');
+      else setSavedIds(data);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => { if (openMap) setShowMap(true); }, [openMap]);
+
+  const refresh = useCallback(async (signal: { active: boolean }) => {
+    setLoading(true);
+    setError('');
+    try {
+      const result = await getAvailableListings();
+      if (signal.active) setListings(result);
+    } catch {
+      if (signal.active) setError('Could not load available food. Please try again.');
+    } finally {
+      if (signal.active) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const signal = { active: true };
+    void refresh(signal);
+    return () => { signal.active = false; };
+  }, [refresh, revision]);
+
+  const currentListings = useMemo(() => listings.filter(item => isListingDisplayable(item.expiry_time, clock, item.pickup_end)), [listings, clock]);
+  const categories = useMemo(() => [...new Set(currentListings.map(item => item.category).filter((item): item is string => Boolean(item)))].sort(), [currentListings]);
+  const filtered = useMemo(() => currentListings.filter(item => {
+    const matchesSearch = [item.title, item.description, item.city, item.donor_name].some(value => value?.toLowerCase().includes(search.trim().toLowerCase()));
+    const matchesCategory = !category || item.category === category;
+    const distance = position && item.latitude !== null && item.longitude !== null ? calculateDistanceKm(position, { latitude: item.latitude, longitude: item.longitude }) : null;
+    return matchesSearch && matchesCategory && (!savedOnly || savedIds.includes(item.id)) && (!position || (distance !== null && distance <= radius));
+  }).sort((a, b) => {
+    if (sort === 'expiry' || !position) return new Date(a.expiry_time).getTime() - new Date(b.expiry_time).getTime();
+    if (a.latitude === null || a.longitude === null) return 1;
+    if (b.latitude === null || b.longitude === null) return -1;
+    return calculateDistanceKm(position, { latitude: a.latitude, longitude: a.longitude }) - calculateDistanceKm(position, { latitude: b.latitude, longitude: b.longitude });
+  }), [currentListings, search, category, position, radius, sort, savedOnly, savedIds]);
+
+  function useMyLocation() {
+    if (!navigator.geolocation) { setError('Location is not available in this browser.'); return; }
+    navigator.geolocation.getCurrentPosition(value => { setPosition({ latitude: value.coords.latitude, longitude: value.coords.longitude }); setError(''); }, () => setError('Location was not available. You can still browse all listings.'), { timeout: 15000 });
+  }
+
+  async function claim(listing: PublicListing) {
+    const { id, supports_dropoff } = listing;
+    setClaiming(id); setError(''); setNotice('');
+    try {
+      const mode = pickupModes[id] ?? 'SELF';
+      if (mode === 'RUNNER' && supports_dropoff) {
+        await requestCourier(id, dropoffAddresses[id] ?? '');
+        setDropoffAddresses(current => {
+          const next = { ...current };
+          delete next[id];
+          return next;
+        });
+      } else {
+        await claimDonation(id, mode);
+      }
+      setNotice('Your request has been sent to the donor.');
+      onRequested();
+    }
+    catch (err) { setError(err instanceof Error ? err.message : 'Could not request this food.'); }
+    finally { setClaiming(null); }
+  }
+  async function report(id: string) {
+    setReporting(true); setError(''); setNotice('');
+    const reason = [reportCategory, reportReason.trim()].filter(Boolean).join(': ');
+    try {
+      const { error: requestError } = await getSupabaseClient().rpc('mealshare_report_listing', { donation_id: id, reason });
+      if (requestError) throw requestError;
+      setNotice('Your report has been submitted. A person must review it; the listing is not automatically hidden.'); setReportId(null); setReportReason(''); setReportCategory('');
+    } catch { setError('Could not submit the report. Check the reason and try again.'); }
+    finally { setReporting(false); }
+  }
+  async function toggleSaved(id: string) {
+    const saved = !savedIds.includes(id);
+    setSavingId(id); setError('');
+    const { error: requestError } = await getSupabaseClient().rpc('mealshare_set_saved_listing', { donation_id: id, saved });
+    if (requestError) setError('Could not update saved food. Please try again.');
+    else setSavedIds(current => saved ? [...current, id] : current.filter(item => item !== id));
+    setSavingId(null);
+  }
+
+  return <section className="mt-8" aria-labelledby="available-heading">
+    <div className="flex items-center justify-between gap-3">
+      <h2 id="available-heading" className="text-xl font-bold text-coffee-dark">{openMap ? 'Surplus Food Map' : 'Available Surplus Nearby'}</h2>
+      <button type="button" disabled={loading} onClick={() => { void refresh({ active: true }); }} className="text-sm font-semibold text-basil underline underline-offset-4 disabled:opacity-50">Refresh</button>
+    </div>
+    {notice && <p role="status" className="mt-3 text-sm text-basil">{notice}</p>}
+    {error && <p role="alert" className="mt-3 text-sm text-paprika">{error}</p>}
+    <p className="mt-4 rounded-xl border border-ivory-border bg-white p-3 text-sm text-coffee-light">Food details and allergen information are provided by donors and are not verified. Ratings and handover codes do not certify food safety. If you are unsure about food, do not consume it.</p>
+    <div className="mt-4 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ivory-border bg-white p-4">
+        <div><p className="text-sm font-bold">{position ? 'Using your current location' : 'Browse all available food'}</p><p className="mt-1 text-xs text-coffee-light">{position ? 'Distances are calculated from your device location.' : 'Use your location to find food nearby.'}</p></div>
+        <div className="flex flex-wrap items-center gap-3"><button type="button" onClick={useMyLocation} className="rounded-xl bg-basil px-4 py-2 text-xs font-semibold text-white">{position ? 'Refresh location' : 'Use my current location'}</button>{position && <><label className="text-sm">Within <select value={radius} onChange={event => setRadius(Number(event.target.value))} className="rounded-lg border border-ivory-border p-1"><option value={3}>3 km</option><option value={5}>5 km</option><option value={10}>10 km</option><option value={25}>25 km</option></select></label><button type="button" onClick={() => { setPosition(null); setSort('expiry'); }} className="text-sm text-basil underline">Clear location</button></>}</div>
+      </div>
+      <div className="flex flex-wrap items-center gap-3"><label className="block w-full max-w-md"><span className="sr-only">Search food</span><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search food, donor or city" className="w-full rounded-xl border border-ivory-border bg-white px-4 py-2.5 text-sm" /></label>{!openMap && <button type="button" onClick={() => setShowMap(value => !value)} className="text-sm font-semibold text-basil underline">{showMap ? 'Hide map' : 'Show map'}</button>}</div>
+      <div className="flex flex-wrap items-center gap-4"><label className="text-sm font-semibold">Sort by <select value={sort} onChange={event => setSort(event.target.value as 'expiry' | 'nearest')} className="rounded-lg border border-ivory-border bg-white p-2"><option value="expiry">Expiring soon</option><option value="nearest" disabled={!position}>Nearest (requires location)</option></select></label><span className="text-sm text-coffee-light">{filtered.length} {filtered.length === 1 ? 'listing' : 'listings'}</span>{(search || category || position || savedOnly) && <button type="button" onClick={() => { setSearch(''); setCategory(''); setPosition(null); setSort('expiry'); setSavedOnly(false); }} className="text-sm font-semibold text-basil underline">Clear filters</button>}</div>
+      <button type="button" aria-pressed={savedOnly} onClick={() => setSavedOnly(value => !value)} className={`rounded-xl border border-ivory-border px-4 py-2 text-sm font-semibold ${savedOnly ? 'bg-basil text-white' : 'bg-white text-coffee-dark'}`}>{savedOnly ? 'Showing saved food' : 'Show saved food'}</button>
+      <div className="flex gap-2 overflow-x-auto pb-2" aria-label="Food categories"><button type="button" aria-pressed={!category} onClick={() => setCategory('')} className={`whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold ${!category ? 'bg-coffee-dark text-white' : 'border border-ivory-border bg-white'}`}>All Food ({currentListings.length})</button>{categories.map(name => <button type="button" key={name} aria-pressed={category === name} onClick={() => setCategory(name)} className={`whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold ${category === name ? 'bg-coffee-dark text-white' : 'border border-ivory-border bg-white'}`}>{name} ({currentListings.filter(item => item.category === name).length})</button>)}</div>
+    </div>
+    {(openMap || showMap) && <Suspense fallback={<p role="status" className="mt-3 text-sm text-coffee-light">Loading map…</p>}><ListingMap listings={filtered} /></Suspense>}
+    {loading ? <p role="status" className="mt-3 text-sm text-coffee-light">Loading listings…</p>
+      : filtered.length === 0 && !error ? <p className="mt-3 text-sm text-coffee-light">{savedOnly ? 'No available saved food matches your filters.' : currentListings.length === 0 ? 'No food is available right now. Check back later for new listings.' : 'No food matches your filters right now.'}</p>
+      : <ul className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{filtered.map(listing => <li key={listing.id} className="overflow-hidden rounded-2xl border border-ivory-border bg-white p-4">
+        {!dataSaver && (getListingImageUrl(listing.image_url) ? <img src={getListingImageUrl(listing.image_url)!} alt={listing.title} loading="lazy" onError={event => { event.currentTarget.hidden = true; }} className="mb-3 h-40 w-full rounded-lg object-cover" /> : <div className="mb-3 h-40 rounded-lg bg-ivory" aria-hidden="true" />)}
+        <h3 className="font-bold text-coffee-dark">{listing.title}</h3>
+        {listing.donor_name && <p className="mt-1 text-sm text-coffee-light">From {listing.donor_name}{listing.donor_rating !== null && listing.donor_rating !== undefined && ` · ${listing.donor_rating} / 5 (${listing.rating_count ?? 0} ${listing.rating_count === 1 ? 'review' : 'reviews'})`}</p>}
+        <button type="button" disabled={savingId !== null} aria-pressed={savedIds.includes(listing.id)} onClick={() => { void toggleSaved(listing.id); }} className="mt-2 text-sm font-semibold text-basil underline disabled:opacity-50">{savedIds.includes(listing.id) ? 'Remove from saved' : 'Save food'}</button>
+        {listing.description && <p className="mt-1 whitespace-pre-line text-sm text-coffee-light">{listing.description}</p>}
+        <p className="mt-2 text-sm text-coffee-light">{[listing.category, listing.city, listing.quantity === null ? null : `${listing.quantity} ${listing.quantity_unit ?? ''}`.trim()].filter(Boolean).join(' · ')}</p>
+        {listing.pickup_start && listing.pickup_end && Number.isFinite(Date.parse(listing.pickup_start)) && <p className="mt-1 text-sm text-coffee-light">Pickup: {new Date(listing.pickup_start).toLocaleString()} – {new Date(listing.pickup_end).toLocaleString()}</p>}
+        <p className="mt-1 text-sm text-coffee-light">Donor says do not use after {new Date(listing.expiry_time).toLocaleString()}</p>
+        {position && listing.latitude !== null && listing.longitude !== null && <p className="mt-1 text-sm text-coffee-light">{listing.location_precision === 'coarse' ? 'About ' : ''}{calculateDistanceKm(position, { latitude: listing.latitude, longitude: listing.longitude }).toFixed(1)} km away</p>}
+        {role === 'RECEIVER' && <div className="mt-3 space-y-2">
+          <label className="block text-sm font-semibold">Pickup for {listing.title}
+            <select value={pickupModes[listing.id] ?? 'SELF'} onChange={event => setPickupModes(current => ({ ...current, [listing.id]: event.target.value as 'SELF' | 'RUNNER' }))} className="ml-2 rounded-lg border border-ivory-border p-2">
+              <option value="SELF">I will collect</option><option value="RUNNER">Request a courier</option>
+            </select>
+          </label>
+          {pickupModes[listing.id] === 'RUNNER' && <>
+            <p className="text-xs text-coffee-light">A courier is not guaranteed. You can coordinate pickup with the donor if none is available.</p>
+            {listing.supports_dropoff && <label className="block text-sm font-semibold">Drop-off address
+              <input value={dropoffAddresses[listing.id] ?? ''} onChange={event => setDropoffAddresses(current => ({ ...current, [listing.id]: event.target.value }))} maxLength={250} className="mt-1 block w-full rounded-lg border border-ivory-border p-2" />
+              <span className="block font-normal text-coffee-light">Shared with the assigned courier after collection.</span>
+            </label>}
+          </>}
+          <button type="button" onClick={() => { void claim(listing); }} disabled={claiming !== null} className="rounded-lg bg-basil px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{claiming === listing.id ? 'Requesting…' : 'Request food'}</button>
+        </div>}
+        {role !== 'DONOR' && (reportId === listing.id ? <form className="mt-3 space-y-2" onSubmit={event => { event.preventDefault(); void report(listing.id); }}><label className="block text-sm">What happened?<select value={reportCategory} onChange={event => setReportCategory(event.target.value)} required className="mt-1 block w-full rounded-lg border border-ivory-border bg-white p-2"><option value="" disabled>Choose a reason</option><option value="Food safety concern">Food safety concern</option><option value="Food was not as described">Food was not as described</option><option value="Food was not available">Food was not available</option><option value="Other listing concern">Other listing concern</option></select></label><label className="block text-sm">More information (optional)<textarea value={reportReason} onChange={event => setReportReason(event.target.value)} maxLength={200} className="mt-1 block w-full rounded-lg border border-ivory-border p-2" /></label><p className="text-xs text-coffee-light">Please avoid sharing medical details. A report does not automatically hide a listing or provide emergency assistance.</p><button disabled={reporting} className="rounded-lg bg-paprika px-3 py-2 text-sm font-semibold text-white">Submit report</button><button type="button" onClick={() => { setReportId(null); setReportReason(''); setReportCategory(''); }} className="ml-3 text-sm underline">Cancel</button></form> : <button type="button" onClick={() => { setReportId(listing.id); setReportReason(''); setReportCategory(''); }} className="mt-3 block text-sm text-coffee-light underline">Report listing</button>)}
+      </li>)}</ul>}
+  </section>;
+}

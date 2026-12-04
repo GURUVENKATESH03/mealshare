@@ -125,6 +125,7 @@ export interface Conversation {
   donation_id: string;
   donor_id: string;
   receiver_id: string;
+  participant_ids?: string[];
   updated_at: string;
   messages: Message[];
 }

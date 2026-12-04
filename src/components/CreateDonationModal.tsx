@@ -8,6 +8,11 @@ interface CreateDonationModalProps {
   onSuccess: (donationId: string) => void;
 }
 
+function toLocalDateTimeInput(date: Date) {
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 16);
+}
+
 export const CreateDonationModal: React.FC<CreateDonationModalProps> = ({ onClose, onSuccess }) => {
   const { currentUser, categories, createDonation } = useStore();
 
@@ -19,7 +24,7 @@ export const CreateDonationModal: React.FC<CreateDonationModalProps> = ({ onClos
   const [cookedHoursAgo, setCookedHoursAgo] = useState('1');
 
   // Default expiry to 6 hours from now
-  const defaultExpiry = new Date(Date.now() + 6 * 3600 * 1000).toISOString().slice(0, 16);
+  const defaultExpiry = toLocalDateTimeInput(new Date(Date.now() + 6 * 3600 * 1000));
   const [expiryTime, setExpiryTime] = useState(defaultExpiry);
 
   const [pickupAddress, setPickupAddress] = useState(currentUser?.address || '428 Valencia St');
@@ -47,7 +52,7 @@ export const CreateDonationModal: React.FC<CreateDonationModalProps> = ({ onClos
 
   const handleQuickExpiry = (hours: number) => {
     const d = new Date(Date.now() + hours * 3600 * 1000);
-    setExpiryTime(d.toISOString().slice(0, 16));
+    setExpiryTime(toLocalDateTimeInput(d));
   };
 
   const handleSubmit = (e: React.FormEvent) => {

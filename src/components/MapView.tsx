@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import { Donation, PickupTracking } from '../types/index.ts';
 import { useStore } from '../domain/store.tsx';
-import { calculateDistanceKm, getExpiryRemaining } from '../domain/rules.ts';
+import { calculateDistanceKm, getExpiryRemaining, isDonationExpired } from '../domain/rules.ts';
 import {
   Filter,
   Navigation,
@@ -165,6 +165,7 @@ export const MapView: React.FC<MapViewProps> = ({ onSelectDonation, activeTracki
     // 3. Filter Donations
     const availableDonations = donations.filter((d) => {
       if (d.status !== 'AVAILABLE' && d.status !== 'RESERVED') return false;
+      if (d.status === 'AVAILABLE' && isDonationExpired(d.expiry_time)) return false;
       if (filterCategoryId !== 'all' && d.category_id !== filterCategoryId) return false;
       const dist = calculateDistanceKm(
         { latitude: userLat, longitude: userLng },

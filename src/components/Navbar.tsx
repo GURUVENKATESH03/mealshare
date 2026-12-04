@@ -19,6 +19,7 @@ import {
 
 interface NavbarProps {
   currentTab: 'feed' | 'map' | 'my-claims' | 'my-donations' | 'runner' | 'admin';
+  onOpenProfile: () => void;
   setCurrentTab: (tab: 'feed' | 'map' | 'my-claims' | 'my-donations' | 'runner' | 'admin') => void;
   onOpenCreateDonation: () => void;
   onOpenNotifications: () => void;
@@ -31,6 +32,7 @@ interface NavbarProps {
 export const Navbar: React.FC<NavbarProps> = ({
   currentTab,
   setCurrentTab,
+  onOpenProfile,
   onOpenCreateDonation,
   onOpenNotifications,
   onOpenAuth,
@@ -234,6 +236,10 @@ export const Navbar: React.FC<NavbarProps> = ({
                   className="absolute right-0 mt-2 w-64 rounded-xl bg-white border border-[#E8DEC9] shadow-lg py-2 z-50 animate-in fade-in slide-in-from-top-2 duration-150"
                   onClick={() => setShowPersonaMenu(false)}
                 >
+                  <button type="button" onClick={onOpenProfile}
+                    className="w-full px-3 py-2 text-left text-xs font-semibold text-[#2D6A4F] hover:bg-[#F3ECE1]">
+                    View profile
+                  </button>
                   <div className="px-3 py-2 border-b border-[#E8DEC9]/60">
                     <p className="text-xs font-semibold text-[#1E1611]">{currentUser.full_name}</p>
                     <p className="text-[11px] text-[#7E7063] truncate">{currentUser.email}</p>

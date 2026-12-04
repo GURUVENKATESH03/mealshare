@@ -1,7 +1,7 @@
 import React from 'react';
 import { Donation } from '../types/index.ts';
 import { useStore } from '../domain/store.tsx';
-import { getExpiryRemaining, calculateDistanceKm } from '../domain/rules.ts';
+import { getExpiryRemaining, calculateDistanceKm, isDonationExpired } from '../domain/rules.ts';
 import { MapPin, Clock, AlertCircle, CheckCircle2, ShieldCheck, HeartHandshake } from 'lucide-react';
 
 interface DonationCardProps {
@@ -169,7 +169,7 @@ export const DonationCard: React.FC<DonationCardProps> = ({
               View Listing
             </button>
 
-            {donation.status === 'AVAILABLE' && (
+            {donation.status === 'AVAILABLE' && !isDonationExpired(donation.expiry_time) && (
               <button
                 onClick={() => (onClaim ? onClaim(donation) : onSelect(donation))}
                 disabled={hasMyClaim}

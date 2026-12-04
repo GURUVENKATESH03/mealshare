@@ -28,8 +28,10 @@ import {
   generateHandoverCode,
   getOtpExpiryIso,
   isDonationExpired,
+  expireAvailableDonations,
+  getConversationParticipants,
 } from './rules.ts';
-import confetti from 'canvas-confetti';
+import { celebrateHandover } from '../components/celebrateHandover';
 
 interface StoreState {
   currentUser: UserProfile | null;
@@ -124,7 +126,7 @@ function loadInitialState(): StoreState {
     if (saved) {
       const parsed = JSON.parse(saved);
       // Ensure currentUser points to one of the users
-      const current = parsed.currentUser || parsed.users[0] || null;
+      const current = parsed.currentUser === undefined ? parsed.users[0] ?? null : parsed.currentUser;
       return {
         ...parsed,
         currentUser: current,
@@ -189,6 +191,31 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     });
   };
 
+  useEffect(() => {
+    const deadlines = state.donations
+      .filter((donation) => donation.status === 'AVAILABLE')
+      .map((donation) => Date.parse(donation.expiry_time))
+      .filter(Number.isFinite);
+    if (!deadlines.length) return;
+
+    const nextDeadline = Math.min(...deadlines);
+    const delay = Math.min(2_147_483_647, Math.max(0, nextDeadline - Date.now()));
+    function expireListings() {
+      const now = Date.now();
+      if (now < nextDeadline) {
+        timeout = setTimeout(expireListings, Math.min(2_147_483_647, nextDeadline - now));
+        return;
+      }
+
+      setState((prev) => {
+        const expired = expireAvailableDonations(prev.donations, prev.claims, now);
+        return expired ? { ...prev, ...expired } : prev;
+      });
+    }
+    let timeout = setTimeout(expireListings, delay);
+    return () => clearTimeout(timeout);
+  }, [state.donations]);
+
   // Sync to localStorage
   useEffect(() => {
     try {
@@ -206,7 +233,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     const found = state.users.find((u) => u.id === userId);
     if (found) {
       if (!found.is_active) {
-        alert('This account is currently suspended. Please contact platform support.');
+        addToast({ type: 'warning', title: 'Account suspended', message: 'Please contact platform support.' });
         return;
       }
       setCurrentUser(found);
@@ -956,7 +983,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
     return { success: true, code };
   };
 
-  const updateReceiverLocation = (trackingId: string, lat: number, lng: number) => {
+  const updateReceiverLocation = React.useCallback((trackingId: string, lat: number, lng: number) => {
     setState((prev) => ({
       ...prev,
       trackingRecords: prev.trackingRecords.map((t) =>
@@ -970,7 +997,7 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
           : t
       ),
     }));
-  };
+  }, []);
 
   /**
    * Persists the device's precise coordinates onto the signed-in profile so
@@ -1035,17 +1062,10 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
       };
     }
 
-    // Success! Verified!
-    // Trigger celebratory confetti
     try {
-      confetti({
-        particleCount: 80,
-        spread: 70,
-        origin: { y: 0.6 },
-        colors: ['#D97706', '#2D6A4F', '#FAF7F2', '#FEF3C7'],
-      });
+      celebrateHandover();
     } catch {
-      // ignore
+      // The handover can complete even if the browser cannot animate the celebration.
     }
 
     const donation = state.donations.find((d) => d.id === tracking.donation_id);
@@ -1116,22 +1136,23 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
   };
 
   const sendMessage = (donationId: string, otherUserId: string, text: string) => {
-    if (!state.currentUser || !text.trim()) return;
+    if (!state.currentUser || !text.trim() || !otherUserId || otherUserId === state.currentUser.id) return;
+    const sender = state.currentUser;
+    const idSuffix = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
     setState((prev) => {
       // Find or create conversation
-      const existingConv = prev.conversations.find(
-        (c) =>
-          c.donation_id === donationId &&
-          ((c.donor_id === prev.currentUser!.id && c.receiver_id === otherUserId) ||
-            (c.receiver_id === prev.currentUser!.id && c.donor_id === otherUserId))
-      );
+      const existingConv = prev.conversations.find((conversation) => {
+        if (conversation.donation_id !== donationId) return false;
+        const participants = getConversationParticipants(conversation);
+        return participants.length === 2 && participants.includes(sender.id) && participants.includes(otherUserId);
+      });
 
       const newMsg = {
-        id: `msg-${Date.now()}`,
-        conversation_id: existingConv ? existingConv.id : `conv-${Date.now()}`,
-        sender_id: prev.currentUser!.id,
-        sender_name: prev.currentUser!.full_name,
+        id: `msg-${idSuffix}`,
+        conversation_id: existingConv?.id ?? `conv-${idSuffix}`,
+        sender_id: sender.id,
+        sender_name: sender.full_name,
         text: text.trim(),
         created_at: new Date().toISOString(),
       };
@@ -1151,10 +1172,11 @@ export const StoreProvider: React.FC<{ children: ReactNode }> = ({ children }) =
         };
       } else {
         const newConv: Conversation = {
-          id: `conv-${Date.now()}`,
+          id: newMsg.conversation_id,
           donation_id: donationId,
-          donor_id: prev.currentUser!.role === 'DONOR' ? prev.currentUser!.id : otherUserId,
-          receiver_id: prev.currentUser!.role === 'RECEIVER' ? prev.currentUser!.id : otherUserId,
+          donor_id: sender.role === 'DONOR' ? sender.id : otherUserId,
+          receiver_id: sender.role === 'DONOR' ? otherUserId : sender.id,
+          participant_ids: [sender.id, otherUserId],
           updated_at: new Date().toISOString(),
           messages: [newMsg],
         };

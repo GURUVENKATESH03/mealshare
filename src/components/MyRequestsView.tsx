@@ -23,7 +23,7 @@ export const MyRequestsView: React.FC<MyRequestsViewProps> = ({
   onOpenTracking,
   onOpenChat,
 }) => {
-  const { currentUser, claims, donations, trackingRecords, startPickup, cancelClaim } = useStore();
+  const { currentUser, claims, donations, trackingRecords, startPickup, cancelClaim, addToast } = useStore();
 
   const [startingClaimId, setStartingClaimId] = useState<string | null>(null);
   const [pickupPerson, setPickupPerson] = useState(currentUser?.full_name || '');
@@ -164,7 +164,16 @@ export const MyRequestsView: React.FC<MyRequestsViewProps> = ({
 
                   {claim.status === 'PENDING' && (
                     <button
-                      onClick={() => cancelClaim(claim.id)}
+                      onClick={() => {
+                        const result = cancelClaim(claim.id);
+                        if (!result.success) {
+                          addToast({
+                            type: 'warning',
+                            title: 'Cancellation blocked',
+                            message: result.error ?? 'Unable to cancel.',
+                          });
+                        }
+                      }}
                       className="px-3 py-1.5 rounded-xl border border-[#E8DEC9] text-xs font-medium text-[#BA181B] hover:bg-[#FDF0ED]"
                     >
                       Cancel Claim

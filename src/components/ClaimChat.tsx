@@ -1,0 +1,52 @@
+import { useEffect, useState, type FormEvent } from 'react';
+import { getSupabaseClient } from '../services/supabase.ts';
+
+import { ModalShell } from './ModalShell.tsx';
+
+interface ChatMessage { id: string; sender_name: string | null; text: string; created_at: string | null; mine: boolean }
+
+export function ClaimChat({ claimId, title, onClose }: { claimId: string; title: string; onClose: () => void }) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [draft, setDraft] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [revision, setRevision] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true); setError('');
+    const load = async () => {
+      try {
+        const { data, error: requestError } = await getSupabaseClient().rpc('mealshare_claim_messages', { claim_id: claimId });
+        if (requestError || !Array.isArray(data)) throw requestError ?? new Error('Invalid messages response');
+        if (active) setMessages(data as ChatMessage[]);
+      } catch { if (active) setError('Could not load messages.'); }
+      finally { if (active) setLoading(false); }
+    };
+    void load();
+    const timer = window.setInterval(() => { void load(); }, 15000);
+    return () => { active = false; window.clearInterval(timer); };
+  }, [claimId, revision]);
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const text = draft.trim();
+    if (!text) return;
+    setBusy(true); setError('');
+    try {
+      const { error: requestError } = await getSupabaseClient().rpc('mealshare_send_claim_message', { claim_id: claimId, message_text: text });
+      if (requestError) throw requestError;
+      setDraft(''); setRevision(value => value + 1);
+    } catch { setError('Could not send the message.'); }
+    finally { setBusy(false); }
+  }
+
+  return <ModalShell onClose={onClose} labelledBy="coordination-title"><section className="flex h-[min(580px,85vh)] flex-col p-4" aria-label={`Messages about ${title}`}>
+    <div className="flex items-center justify-between gap-3"><h2 id="coordination-title" className="font-bold">Coordination Messages</h2><div className="flex gap-3"><button type="button" onClick={() => setRevision(value => value + 1)} className="text-sm text-basil underline">Refresh</button><button type="button" onClick={onClose} className="text-sm text-coffee-light underline">Close</button></div></div>
+    <p className="my-4 rounded-xl border border-ivory-border bg-ivory p-3 text-center text-xs">Listing: <strong>{title}</strong></p>
+    {error && <p role="alert" className="mt-2 text-sm text-paprika">{error}</p>}
+    {loading ? <p role="status" className="mt-2 text-sm">Loading messages…</p> : messages.length === 0 ? <p className="mt-2 text-sm text-coffee-light">No messages yet.</p> : <ul className="flex-1 space-y-3 overflow-y-auto">{messages.map(message => <li key={message.id} className={message.mine ? "ml-auto w-fit max-w-[75%] rounded-2xl bg-basil px-4 py-2 text-white" : "w-fit max-w-[75%] rounded-2xl bg-ivory px-4 py-2"}><p className="text-xs font-semibold">{message.mine ? 'You' : message.sender_name || 'Participant'}</p><p className="whitespace-pre-wrap break-words text-sm">{message.text}</p></li>)}</ul>}
+    <form onSubmit={send} className="mt-auto flex items-end gap-3 border-t border-ivory-border pt-3"><label className="flex-1 text-sm font-semibold"><span className="sr-only">Message</span><input placeholder="Type a coordination message..." required maxLength={2000} value={draft} onChange={event => setDraft(event.target.value)} className="mt-1 block w-full rounded-lg border border-ivory-border bg-white p-2" /></label><button disabled={busy} className="mt-2 rounded-lg bg-basil px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Sending…' : 'Send'}</button></form>
+  </section></ModalShell>;
+}

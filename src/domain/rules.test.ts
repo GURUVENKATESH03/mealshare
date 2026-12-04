@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {
   calculateDistanceKm,
   isDonationExpired,
+  expireAvailableDonations,
+  getConversationParticipants,
   getExpiryRemaining,
   arbitrateClaimApproval,
   verifyHandoverCode,
@@ -265,3 +267,38 @@ test('one-time OTP permanently prevents re-verification after being consumed', (
 });
 
 
+
+test('expiration only closes available listings and their pending claims', () => {
+  const overdue = '2026-01-01T00:00:00.000Z';
+  const now = Date.parse(overdue);
+  const donations = [
+    { id: 'expired', status: 'AVAILABLE', expiry_time: overdue },
+    { id: 'active', status: 'AVAILABLE', expiry_time: '2026-01-02T00:00:00.000Z' },
+    { id: 'reserved', status: 'RESERVED', expiry_time: overdue },
+  ] as import('../types/index.ts').Donation[];
+  const claims = [
+    { donation_id: 'expired', status: 'PENDING' },
+    { donation_id: 'expired', status: 'REJECTED' },
+    { donation_id: 'reserved', status: 'APPROVED' },
+    { donation_id: 'active', status: 'PENDING' },
+  ] as import('../types/index.ts').DonationRequest[];
+
+  const result = expireAvailableDonations(donations, claims, now);
+  assert.ok(result);
+  assert.deepEqual(result.donations.map((donation) => donation.status), ['EXPIRED', 'AVAILABLE', 'RESERVED']);
+  assert.deepEqual(result.claims.map((claim) => claim.status), ['CANCELLED', 'REJECTED', 'APPROVED', 'PENDING']);
+  assert.equal(expireAvailableDonations(result.donations, result.claims, now), null);
+});
+
+test('conversation participants include a runner in both new and legacy threads', () => {
+  const thread = {
+    id: 'thread',
+    donation_id: 'listing',
+    donor_id: 'donor',
+    receiver_id: 'donor',
+    updated_at: '2026-01-01T00:00:00.000Z',
+    messages: [{ sender_id: 'runner' } as import('../types/index.ts').Message],
+  };
+  assert.deepEqual(getConversationParticipants(thread), ['donor', 'runner']);
+  assert.deepEqual(getConversationParticipants({ ...thread, participant_ids: ['admin', 'receiver'] }), ['admin', 'receiver']);
+});

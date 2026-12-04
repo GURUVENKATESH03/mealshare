@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { getConversationParticipants } from '../domain/rules.ts';
 import { useStore } from '../domain/store.tsx';
 import { X, Send, MessageSquare, Building2, User } from 'lucide-react';
 import { ModalShell } from './ModalShell.tsx';
@@ -20,15 +21,16 @@ export const ChatModal: React.FC<ChatModalProps> = ({
 
   // Find user's accessible conversations
   const myConversations = conversations.filter(
-    (c) => c.donor_id === currentUser?.id || c.receiver_id === currentUser?.id
+    (c) => currentUser && getConversationParticipants(c).includes(currentUser.id)
   );
 
   const initialConversation = initialDonationId
-    ? myConversations.find((c) => c.donation_id === initialDonationId)
+    ? myConversations.find((c) => c.donation_id === initialDonationId &&
+      getConversationParticipants(c).includes(initialOtherUserId ?? ''))
     : undefined;
 
   const [selectedConvId, setSelectedConvId] = useState<string>(
-    initialConversation?.id || myConversations[0]?.id || ''
+    initialConversation?.id || ''
   );
 
   // Keep the selected thread in sync if this modal was opened for a listing
@@ -41,8 +43,9 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   }, [initialConversation?.id]);
 
   const activeConv =
-    conversations.find((c) => c.id === selectedConvId) ||
-    (initialConversation ? undefined : myConversations[0]);
+    myConversations.find((c) => c.id === selectedConvId) ||
+    initialConversation ||
+    (initialDonationId ? undefined : myConversations[0]);
 
   const activeDonation = activeConv ? donations.find((d) => d.id === activeConv.donation_id) : null;
   const draftDonation = !activeConv && initialDonationId
@@ -51,9 +54,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
   const listing = activeDonation || draftDonation;
 
   const otherUserId = activeConv
-    ? activeConv.donor_id === currentUser?.id
-      ? activeConv.receiver_id
-      : activeConv.donor_id
+    ? getConversationParticipants(activeConv).find((id) => id !== currentUser?.id)
     : initialOtherUserId;
   const otherUser = users.find((u) => u.id === otherUserId);
   const canCompose = !!activeConv || !!(initialDonationId && initialOtherUserId);

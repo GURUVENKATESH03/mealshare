@@ -35,6 +35,7 @@ export const PickupTrackingModal: React.FC<PickupTrackingModalProps> = ({
 }) => {
   const {
     currentUser,
+    users,
     trackingRecords,
     donations,
     claims,
@@ -55,12 +56,15 @@ export const PickupTrackingModal: React.FC<PickupTrackingModalProps> = ({
   const runnerMarkerRef = useRef<L.Marker | null>(null);
   const routeLineRef = useRef<L.Polyline | null>(null);
 
-  const tracking = trackingRecords.find((t) => t.id === trackingId);
+  const tracking = trackingRecords.find((t) => t.id === trackingId && currentUser &&
+    [t.donor_id, t.receiver_id, t.otp_holder_id].includes(currentUser.id)
+  );
+  const receiver = users.find((user) => user.id === tracking?.receiver_id);
   const donation = tracking ? donations.find((d) => d.id === tracking.donation_id) : null;
   const claim = tracking ? claims.find((c) => c.id === tracking.donation_request_id) : null;
 
   const isReceiver = currentUser?.id === tracking?.receiver_id;
-  const isDonor = currentUser?.id === tracking?.donor_id || currentUser?.role === 'ADMIN';
+  const isDonor = currentUser?.id === tracking?.donor_id;
   const isRunner = currentUser?.id === tracking?.otp_holder_id && currentUser?.id !== tracking?.receiver_id;
   const otpHolderId = tracking?.otp_holder_id || tracking?.receiver_id;
   const isOtpHolder = currentUser?.id === otpHolderId;
@@ -77,26 +81,32 @@ export const PickupTrackingModal: React.FC<PickupTrackingModalProps> = ({
   }, []);
 
   // Compute live distance between current courier/receiver coordinate and target
-  const courierLat = tracking?.receiver_latitude || 37.7695;
-  const courierLng = tracking?.receiver_longitude || -122.4145;
-  const targetLat = donation?.latitude || 37.7818;
-  const targetLng = donation?.longitude || -122.4061;
+  const courierLat = tracking?.receiver_latitude ?? 37.7695;
+  const courierLng = tracking?.receiver_longitude ?? -122.4145;
+  const targetLat = donation?.latitude ?? 37.7818;
+  const targetLng = donation?.longitude ?? -122.4061;
 
   const distanceRemainingKm = calculateDistanceKm(
     { latitude: courierLat, longitude: courierLng },
     { latitude: targetLat, longitude: targetLng }
   );
 
+  const courierLocation = useRef({ lat: courierLat, lng: courierLng });
+  useEffect(() => {
+    courierLocation.current = { lat: courierLat, lng: courierLng };
+  }, [courierLat, courierLng]);
+
+  const canSimulate = tracking?.pickup_status === 'EN_ROUTE' && !!donation;
+
   // Live Transit Simulation Loop
   useEffect(() => {
-    if (!isSimulatingLiveTransit || !tracking || tracking.pickup_status !== 'EN_ROUTE' || !donation) return;
+    if (!isSimulatingLiveTransit || !canSimulate || !trackingId) return;
 
     const intervalMs = Math.max(800, 2400 / simulationSpeed);
     const interval = setInterval(() => {
-      const curLat = tracking.receiver_latitude || 37.7695;
-      const curLng = tracking.receiver_longitude || -122.4145;
-      const destLat = donation.latitude;
-      const destLng = donation.longitude;
+      const { lat: curLat, lng: curLng } = courierLocation.current;
+      const destLat = targetLat;
+      const destLng = targetLng;
 
       // Small nudge towards destination with realistic jitter
       const progressFactor = 0.08 * simulationSpeed;
@@ -108,11 +118,11 @@ export const PickupTrackingModal: React.FC<PickupTrackingModalProps> = ({
         return;
       }
 
-      updateReceiverLocation(tracking.id, curLat + deltaLat, curLng + deltaLng);
+      updateReceiverLocation(trackingId, curLat + deltaLat, curLng + deltaLng);
     }, intervalMs);
 
     return () => clearInterval(interval);
-  }, [isSimulatingLiveTransit, simulationSpeed, tracking, donation, updateReceiverLocation]);
+  }, [isSimulatingLiveTransit, simulationSpeed, canSimulate, trackingId, targetLat, targetLng, updateReceiverLocation]);
 
   // Initialize interactive Leaflet Live Map inside modal
   useEffect(() => {
@@ -152,7 +162,6 @@ export const PickupTrackingModal: React.FC<PickupTrackingModalProps> = ({
       .addTo(map);
 
     // 2. Receiver Destination Marker
-    const receiverCoord: [number, number] = [37.7588, -122.4191]; // Hope community pantry
     const receiverIcon = L.divIcon({
       className: 'custom-dest-pin',
       html: `
@@ -165,9 +174,14 @@ export const PickupTrackingModal: React.FC<PickupTrackingModalProps> = ({
       iconAnchor: [50, 26],
     });
 
-    L.marker(receiverCoord, { icon: receiverIcon })
-      .bindPopup(`<b>Drop-off:</b><br/>${tracking.pickup_person_name}`)
-      .addTo(map);
+    const receiverCoord: [number, number] | undefined = receiver
+      ? [receiver.latitude, receiver.longitude]
+      : undefined;
+    if (receiverCoord) {
+      L.marker(receiverCoord, { icon: receiverIcon })
+        .bindPopup('Receiver drop-off')
+        .addTo(map);
+    }
 
     // 3. Moving Courier / Transit Marker
     const runnerIcon = L.divIcon({
@@ -200,7 +214,8 @@ export const PickupTrackingModal: React.FC<PickupTrackingModalProps> = ({
 
     // Fit bounds smoothly
     try {
-      const bounds = L.latLngBounds([donorCoord, initialRunnerCoord, receiverCoord]);
+      const bounds = L.latLngBounds([donorCoord, initialRunnerCoord]);
+      if (receiverCoord) bounds.extend(receiverCoord);
       map.fitBounds(bounds, { padding: [40, 40] });
     } catch {
       // ignore bounds error
@@ -210,7 +225,7 @@ export const PickupTrackingModal: React.FC<PickupTrackingModalProps> = ({
       map.remove();
       mapInstanceRef.current = null;
     };
-  }, [tracking?.id, donation?.id]);
+  }, [tracking?.id, donation?.id, receiver?.latitude, receiver?.longitude]);
 
   // Update live runner marker and route line when coordinates change
   useEffect(() => {

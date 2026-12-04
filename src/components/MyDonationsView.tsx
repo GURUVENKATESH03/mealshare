@@ -29,7 +29,7 @@ export const MyDonationsView: React.FC<MyDonationsViewProps> = ({
   onOpenTracking,
   onVerifyHandover,
 }) => {
-  const { currentUser, donations, claims, trackingRecords, cancelDonation } = useStore();
+  const { currentUser, donations, claims, trackingRecords, cancelDonation, addToast } = useStore();
 
   const myDonations = donations.filter((d) => d.donor_id === currentUser?.id);
 
@@ -180,7 +180,16 @@ export const MyDonationsView: React.FC<MyDonationsViewProps> = ({
 
                   {donation.status === 'AVAILABLE' && (
                     <button
-                      onClick={() => cancelDonation(donation.id)}
+                      onClick={() => {
+                        const result = cancelDonation(donation.id);
+                        if (!result.success) {
+                          addToast({
+                            type: 'warning',
+                            title: 'Cancellation blocked',
+                            message: result.error ?? 'Unable to cancel.',
+                          });
+                        }
+                      }}
                       className="px-3 py-2 rounded-xl border border-[#E8DEC9] text-xs text-[#BA181B] hover:bg-[#FDF0ED]"
                     >
                       Cancel Listing

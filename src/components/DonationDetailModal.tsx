@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Donation, PickupMode } from '../types/index.ts';
 import { useStore } from '../domain/store.tsx';
-import { getExpiryRemaining, calculateDistanceKm } from '../domain/rules.ts';
+import { getExpiryRemaining, calculateDistanceKm, isDonationExpired } from '../domain/rules.ts';
 import { ModalShell } from './ModalShell.tsx';
 import {
   X,
@@ -36,11 +36,13 @@ export const DonationDetailModal: React.FC<DonationDetailModalProps> = ({
   const [pickupMode, setPickupMode] = useState<PickupMode>('SELF');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [successMsg, setSuccessMsg] = useState(false);
 
   if (!donation) return null;
 
   const category = categories.find((c) => c.id === donation.category_id);
+  const listingStatus = donation.status === 'AVAILABLE' && isDonationExpired(donation.expiry_time)
+    ? 'EXPIRED'
+    : donation.status;
   const expiryInfo = getExpiryRemaining(donation.expiry_time);
 
   const isOwner = currentUser?.id === donation.donor_id;
@@ -248,9 +250,9 @@ export const DonationDetailModal: React.FC<DonationDetailModalProps> = ({
                   </button>
                 </div>
               </div>
-            ) : donation.status !== 'AVAILABLE' ? (
+            ) : listingStatus !== 'AVAILABLE' ? (
               <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E8DEC9] text-xs text-[#7E7063] flex items-center justify-between">
-                <span>This listing is currently <strong className="uppercase">{donation.status}</strong> and cannot be claimed.</span>
+                <span>This listing is currently <strong className="uppercase">{listingStatus}</strong> and cannot be claimed.</span>
                 <button
                   onClick={onClose}
                   className="px-3 py-1.5 rounded-lg border border-[#E8DEC9] bg-white text-xs font-semibold text-[#4E4035]"
@@ -259,126 +261,106 @@ export const DonationDetailModal: React.FC<DonationDetailModalProps> = ({
                 </button>
               </div>
             ) : isReceiver ? (
-              successMsg ? (
-                <div className="p-4 rounded-xl bg-[#E8F5EE] border border-[#2D6A4F]/20 text-[#2D6A4F] text-xs flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" />
-                    <span>
-                      Your claim was submitted to {donation.donor_name}.
-                      {pickupMode === 'RUNNER'
-                        ? ' A Rescue Runner can accept the run once it is approved.'
-                        : ' You will be notified once it is reviewed.'}
-                    </span>
+              <form onSubmit={handleClaim} className="space-y-3">
+                {errorMsg && (
+                  <div className="p-3 rounded-lg bg-[#FDF0ED] border border-[#BA181B]/20 text-[#BA181B] text-xs">
+                    {errorMsg}
                   </div>
-                  <button
-                    onClick={onClose}
-                    className="px-3.5 py-1.5 rounded-lg bg-[#2D6A4F] hover:bg-[#1B4332] text-white text-xs font-semibold shrink-0"
-                  >
-                    Close
-                  </button>
-                </div>
-              ) : (
-                <form onSubmit={handleClaim} className="space-y-3">
-                  {errorMsg && (
-                    <div className="p-3 rounded-lg bg-[#FDF0ED] border border-[#BA181B]/20 text-[#BA181B] text-xs">
-                      {errorMsg}
-                    </div>
+                )}
+
+                <div>
+                  <span className="block text-xs font-medium text-[#4E4035] mb-1.5">
+                    How will this food be collected?
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setPickupMode('SELF')}
+                      aria-pressed={pickupMode === 'SELF'}
+                      className={`p-3 rounded-xl border text-left transition-colors ${
+                        pickupMode === 'SELF'
+                          ? 'border-[#2D6A4F] bg-[#E8F5EE]'
+                          : 'border-[#E8DEC9] bg-[#FAF7F2] hover:bg-[#F3ECE1]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-bold text-[#1E1611]">
+                        <UserRound className="w-3.5 h-3.5 text-[#2D6A4F]" />
+                        I will collect it myself
+                      </span>
+                      <span className="block text-[11px] text-[#7E7063] mt-1 leading-relaxed">
+                        Direct in-person pickup from the donor using your private one-time 6-digit OTP code.
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setPickupMode('RUNNER')}
+                      aria-pressed={pickupMode === 'RUNNER'}
+                      className={`p-3 rounded-xl border text-left transition-colors ${
+                        pickupMode === 'RUNNER'
+                          ? 'border-[#2563EB] bg-[#EFF6FF]'
+                          : 'border-[#E8DEC9] bg-[#FAF7F2] hover:bg-[#F3ECE1]'
+                      }`}
+                    >
+                      <span className="flex items-center gap-1.5 text-xs font-bold text-[#1E1611]">
+                        <Bike className="w-3.5 h-3.5 text-[#2563EB]" />
+                        Need Delivery Partner (Food Courier)
+                      </span>
+                      <span className="block text-[11px] text-[#7E7063] mt-1 leading-relaxed">
+                        A volunteer community courier collects from donor and delivers to your address.
+                      </span>
+                    </button>
+                  </div>
+                  {pickupMode === 'RUNNER' && (
+                    <p className="mt-2 text-[11px] text-[#2563EB] bg-[#EFF6FF] border border-[#2563EB]/20 rounded-lg px-2.5 py-1.5">
+                      You remain the claim owner. Once the donor approves, a Community Courier / Food Runner can accept the dispatch run and bring it to you.
+                    </p>
                   )}
+                </div>
 
-                  <div>
-                    <span className="block text-xs font-medium text-[#4E4035] mb-1.5">
-                      How will this food be collected?
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setPickupMode('SELF')}
-                        aria-pressed={pickupMode === 'SELF'}
-                        className={`p-3 rounded-xl border text-left transition-colors ${
-                          pickupMode === 'SELF'
-                            ? 'border-[#2D6A4F] bg-[#E8F5EE]'
-                            : 'border-[#E8DEC9] bg-[#FAF7F2] hover:bg-[#F3ECE1]'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5 text-xs font-bold text-[#1E1611]">
-                          <UserRound className="w-3.5 h-3.5 text-[#2D6A4F]" />
-                          I will collect it myself
-                        </span>
-                        <span className="block text-[11px] text-[#7E7063] mt-1 leading-relaxed">
-                          Direct in-person pickup from the donor using your private one-time 6-digit OTP code.
-                        </span>
-                      </button>
+                <div>
+                  <label htmlFor="claim-msg" className="block text-xs font-medium text-[#4E4035] mb-1">
+                    Pickup Note for Donor (Optional):
+                  </label>
+                  <input
+                    id="claim-msg"
+                    type="text"
+                    value={claimMessage}
+                    onChange={(e) => setClaimMessage(e.target.value)}
+                    placeholder="e.g. Can pick up within 45 mins with insulated transport..."
+                    className="w-full px-3.5 py-2 rounded-xl border border-[#E8DEC9] bg-white text-xs text-[#1E1611] focus:outline-none focus:ring-1 focus:ring-[#2D6A4F]"
+                    maxLength={180}
+                  />
+                </div>
 
-                      <button
-                        type="button"
-                        onClick={() => setPickupMode('RUNNER')}
-                        aria-pressed={pickupMode === 'RUNNER'}
-                        className={`p-3 rounded-xl border text-left transition-colors ${
-                          pickupMode === 'RUNNER'
-                            ? 'border-[#2563EB] bg-[#EFF6FF]'
-                            : 'border-[#E8DEC9] bg-[#FAF7F2] hover:bg-[#F3ECE1]'
-                        }`}
-                      >
-                        <span className="flex items-center gap-1.5 text-xs font-bold text-[#1E1611]">
-                          <Bike className="w-3.5 h-3.5 text-[#2563EB]" />
-                          Need Delivery Partner (Food Courier)
-                        </span>
-                        <span className="block text-[11px] text-[#7E7063] mt-1 leading-relaxed">
-                          A volunteer community courier collects from donor and delivers to your address.
-                        </span>
-                      </button>
-                    </div>
-                    {pickupMode === 'RUNNER' && (
-                      <p className="mt-2 text-[11px] text-[#2563EB] bg-[#EFF6FF] border border-[#2563EB]/20 rounded-lg px-2.5 py-1.5">
-                        You remain the claim owner. Once the donor approves, a Community Courier / Food Runner can accept the dispatch run and bring it to you.
-                      </p>
-                    )}
+                {/* Form Footer Action Row with Explicit Cancel / Close Button */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
+                  <span className="text-[11px] text-[#7E7063]">
+                    Reserves entire listing upon donor approval.
+                  </span>
+
+                  <div className="flex items-center justify-end gap-2.5">
+                    <button
+                      type="button"
+                      onClick={onClose}
+                      className="px-4 py-2 rounded-xl border border-[#E8DEC9] bg-[#FAF7F2] hover:bg-[#F3ECE1] text-[#4E4035] hover:text-[#1E1611] text-xs font-semibold transition-colors"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={isSubmitting}
+                      className="px-5 py-2.5 rounded-xl bg-[#2D6A4F] hover:bg-[#1B4332] text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap"
+                    >
+                      {isSubmitting
+                        ? 'Submitting...'
+                        : pickupMode === 'RUNNER'
+                        ? 'Request Claim + Runner'
+                        : 'Claim This Food'}
+                    </button>
                   </div>
-
-                  <div>
-                    <label htmlFor="claim-msg" className="block text-xs font-medium text-[#4E4035] mb-1">
-                      Pickup Note for Donor (Optional):
-                    </label>
-                    <input
-                      id="claim-msg"
-                      type="text"
-                      value={claimMessage}
-                      onChange={(e) => setClaimMessage(e.target.value)}
-                      placeholder="e.g. Can pick up within 45 mins with insulated transport..."
-                      className="w-full px-3.5 py-2 rounded-xl border border-[#E8DEC9] bg-white text-xs text-[#1E1611] focus:outline-none focus:ring-1 focus:ring-[#2D6A4F]"
-                      maxLength={180}
-                    />
-                  </div>
-
-                  {/* Form Footer Action Row with Explicit Cancel / Close Button */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-                    <span className="text-[11px] text-[#7E7063]">
-                      Reserves entire listing upon donor approval.
-                    </span>
-
-                    <div className="flex items-center justify-end gap-2.5">
-                      <button
-                        type="button"
-                        onClick={onClose}
-                        className="px-4 py-2 rounded-xl border border-[#E8DEC9] bg-[#FAF7F2] hover:bg-[#F3ECE1] text-[#4E4035] hover:text-[#1E1611] text-xs font-semibold transition-colors"
-                      >
-                        Cancel
-                      </button>
-                      <button
-                        type="submit"
-                        disabled={isSubmitting}
-                        className="px-5 py-2.5 rounded-xl bg-[#2D6A4F] hover:bg-[#1B4332] text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 whitespace-nowrap"
-                      >
-                        {isSubmitting
-                          ? 'Submitting...'
-                          : pickupMode === 'RUNNER'
-                          ? 'Request Claim + Runner'
-                          : 'Claim This Food'}
-                      </button>
-                    </div>
-                  </div>
-                </form>
-              )
+                </div>
+              </form>
             ) : (
               <div className="p-4 rounded-xl bg-[#FAF7F2] border border-[#E8DEC9] text-xs text-[#7E7063] flex items-center justify-between">
                 <span>Please sign in with a <strong>RECEIVER</strong> account to claim this food.</span>
