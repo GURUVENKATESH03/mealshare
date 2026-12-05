@@ -59,6 +59,17 @@ const assert = require('node:assert/strict');
       await page.getByRole('button', { name: 'Use my current location' }).click();
       await page.getByText(/Location permission was denied/).waitFor();
       assert.equal(await page.getByRole('heading', { name: 'QA bread' }).count(), 1);
+      await page.getByRole('button', { name: 'Choose on map' }).click();
+      const map = page.getByRole('region', { name: 'Choose your location on the map' });
+      await map.waitFor();
+      await map.locator('.leaflet-tile-loaded').first().waitFor({ timeout: 15000 });
+      await page.screenshot({ path: path.join(output, 'choose-location-map.png'), fullPage: true });
+      await map.click({ position: { x: 80, y: 150 } });
+      await page.getByText('Using your selected location').waitFor();
+      assert.equal(await page.getByText(/Location permission was denied/).count(), 0);
+      await page.reload();
+      await page.getByText('Using your selected location').waitFor();
+      await page.screenshot({ path: path.join(output, 'chosen-location.png'), fullPage: true });
     }
     if (scenario.geo) {
       await page.getByRole('button', { name: 'Use my current location' }).click();

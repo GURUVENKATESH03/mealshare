@@ -23,6 +23,7 @@ export function AvailableListings({ role, revision, onRequested, openMap = 0 }: 
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState('');
   const [manualLocation, setManualLocation] = useState(false);
+  const [selectingLocation, setSelectingLocation] = useState(false);
   const [manualLatitude, setManualLatitude] = useState('');
   const [manualLongitude, setManualLongitude] = useState('');
   const locationRequest = useRef(0);
@@ -93,20 +94,26 @@ export function AvailableListings({ role, revision, onRequested, openMap = 0 }: 
     if (!navigator.geolocation) { setLocationError('Location is not available in this browser. You can still browse all listings.'); return; }
     setLocating(true); setLocationError('');
     const request = ++locationRequest.current;
-    const timer = window.setTimeout(() => { if (locationRequest.current === request) { locationRequest.current++; setLocating(false); setLocationError('Finding your location timed out. Try again or enter coordinates manually.'); } }, 20000);
+    const timer = window.setTimeout(() => { if (locationRequest.current === request) { locationRequest.current++; setLocating(false); setLocationError('Finding your location timed out. Try again, choose your area on the map, or enter coordinates.'); } }, 20000);
     const finish = () => { window.clearTimeout(timer); if (locationRequest.current !== request) return false; locationRequest.current++; setLocating(false); return true; };
     try { navigator.geolocation.getCurrentPosition(value => {
       if (!finish()) return;
       const coordinates = parseCoordinates(String(value.coords.latitude), String(value.coords.longitude));
       if (!coordinates) { setLocationError('Your device returned an invalid location. Try again or enter coordinates manually.'); return; }
       updateLocation(coordinates);
-    }, error => { if (!finish()) return; setLocationError(error.code === 1 ? 'Location permission was denied. Enable location access in your browser settings, then try again.' : error.code === 3 ? 'Finding your location timed out. Check your device location settings and try again.' : 'Your location is unavailable. Check your device settings and try again.'); }, { timeout: 15000, maximumAge: 60000 }); }
+    }, error => { if (!finish()) return; setLocationError(error.code === 1 ? 'Location permission was denied. Enable location access in your browser settings, or choose your area on the map.' : error.code === 3 ? 'Finding your location timed out. Try again or choose your area on the map.' : 'Your location is unavailable. Check your device settings or choose your area on the map.'); }, { timeout: 15000, maximumAge: 60000 }); }
     catch { if (finish()) setLocationError('Your browser could not start location. Try again or enter coordinates manually.'); }
   }
-  function updateLocation(value: Coordinates) {
+  const updateLocation = useCallback((value: Coordinates) => {
     setPosition(value); setSort('nearest'); setLocationError('');
     try { saveLocation(window.localStorage, value); } catch { /* Browsing remains available without storage. */ }
-  }
+  }, []);
+  const selectMapLocation = useCallback((value: Coordinates) => {
+    locationRequest.current++;
+    setLocating(false);
+    updateLocation(value);
+    setSelectingLocation(false);
+  }, [updateLocation]);
   function forgetLocation() {
     setPosition(null); setRadius(0); setSort('expiry');
     try { clearLocation(window.localStorage); } catch { /* Browsing remains available without storage. */ }
@@ -163,8 +170,9 @@ export function AvailableListings({ role, revision, onRequested, openMap = 0 }: 
     <div className="mt-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ivory-border bg-white p-4">
         <div><p className="text-sm font-bold">{position ? 'Using your selected location' : 'Browse all available food'}</p><p className="mt-1 text-xs text-coffee-light">{position ? 'Saved on this device until you clear it; distances are estimates.' : 'Use your location to find food nearby.'}</p></div>
-        <div className="flex flex-wrap items-center gap-3"><button type="button" onClick={useMyLocation} disabled={locating} className="min-h-11 rounded-xl bg-basil px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{locating ? 'Finding location…' : position ? 'Refresh location' : 'Use my current location'}</button><button type="button" onClick={() => setManualLocation(value => !value)} className="min-h-11 text-sm font-semibold text-basil underline">{manualLocation ? 'Hide manual entry' : 'Enter coordinates'}</button>{position && <><label className="text-sm">Within <select value={radius} onChange={event => setRadius(Number(event.target.value))} className="min-h-11 rounded-lg border border-ivory-border p-1"><option value={0}>Any distance</option><option value={3}>3 km</option><option value={5}>5 km</option><option value={10}>10 km</option><option value={25}>25 km</option></select></label><button type="button" disabled={locating} onClick={forgetLocation} className="min-h-11 text-sm text-basil underline disabled:opacity-50">Clear location</button></>}</div>
+        <div className="flex flex-wrap items-center gap-3"><button type="button" onClick={useMyLocation} disabled={locating} className="min-h-11 rounded-xl bg-basil px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{locating ? 'Finding location…' : position ? 'Refresh location' : 'Use my current location'}</button><button type="button" onClick={() => setSelectingLocation(value => !value)} className="min-h-11 text-sm font-semibold text-basil underline">{selectingLocation ? 'Close location map' : 'Choose on map'}</button><button type="button" onClick={() => setManualLocation(value => !value)} className="min-h-11 text-sm font-semibold text-basil underline">{manualLocation ? 'Hide manual entry' : 'Enter coordinates'}</button>{position && <><label className="text-sm">Within <select value={radius} onChange={event => setRadius(Number(event.target.value))} className="min-h-11 rounded-lg border border-ivory-border p-1"><option value={0}>Any distance</option><option value={3}>3 km</option><option value={5}>5 km</option><option value={10}>10 km</option><option value={25}>25 km</option></select></label><button type="button" disabled={locating} onClick={forgetLocation} className="min-h-11 text-sm text-basil underline disabled:opacity-50">Clear location</button></>}</div>
       </div>
+      {selectingLocation && <div><p className="text-sm text-coffee-light">Zoom in to your area, then select a point on the map. You can change or clear it at any time.</p><Suspense fallback={<p role="status" className="mt-2 text-sm">Loading location map…</p>}><ListingMap listings={currentListings} position={position} label="Choose your location on the map" onSelect={selectMapLocation} /></Suspense></div>}
       {manualLocation && <form onSubmit={event => { event.preventDefault(); const value = parseCoordinates(manualLatitude, manualLongitude); if (!value) { setLocationError('Enter a valid latitude (-90 to 90) and longitude (-180 to 180).'); return; } updateLocation(value); setManualLocation(false); }} className="grid gap-3 rounded-xl border border-ivory-border bg-white p-4 sm:grid-cols-2"><label className="text-sm font-semibold">Latitude<input type="number" step="any" min="-90" max="90" required value={manualLatitude} onChange={event => setManualLatitude(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-ivory-border px-3" /></label><label className="text-sm font-semibold">Longitude<input type="number" step="any" min="-180" max="180" required value={manualLongitude} onChange={event => setManualLongitude(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-ivory-border px-3" /></label><button type="submit" disabled={locating} className="min-h-11 rounded-lg bg-basil px-4 text-sm font-semibold text-white disabled:opacity-50">Use coordinates</button></form>}
       {locationError && <p role="alert" className="text-sm text-paprika">{locationError}</p>}
       <div className="flex flex-wrap items-center gap-3"><label className="block w-full max-w-md"><span className="sr-only">Search food</span><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search food, donor or city" className="w-full rounded-xl border border-ivory-border bg-white px-4 py-2.5 text-sm" /></label>{!openMap && <button type="button" onClick={() => setShowMap(value => !value)} className="text-sm font-semibold text-basil underline">{showMap ? 'Hide map' : 'Show map'}</button>}</div>
