@@ -295,7 +295,7 @@ export const MapView: React.FC<MapViewProps> = ({ onSelectDonation, activeTracki
   }, [donations, selectedRadiusKm, filterCategoryId, userLat, userLng, activeTracking]);
 
   return (
-    <div className="relative isolate w-full h-[calc(100vh-140px)] min-h-[500px] rounded-2xl overflow-hidden border border-[#E8DEC9] bg-[#FAF7F2]">
+    <div className="relative isolate w-full h-[calc(100dvh-140px)] min-h-[300px] rounded-2xl overflow-hidden border border-[#E8DEC9] bg-[#FAF7F2]">
       {/* Floating Radius & Category Filter Bar */}
       <div className="absolute top-4 left-4 z-20 bg-white/95 backdrop-blur-md p-3 rounded-xl border border-[#E8DEC9] shadow-md flex flex-wrap items-center gap-3">
         {/* Radius selector */}

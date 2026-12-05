@@ -17,7 +17,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose }) => {
   const [phone, setPhone] = useState('');
   const [orgName, setOrgName] = useState('');
   // Public signup can choose Donor, Receiver, or Rescue Runner. ADMIN is never self-assignable.
-  const [role, setRole] = useState<'DONOR' | 'RECEIVER' | 'RUNNER'>('RECEIVER');
+  const [role, setRole] = useState<'DONOR' | 'RECEIVER' | 'RUNNER' | null>(null);
   const [address, setAddress] = useState('');
   const [city, setCity] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -25,6 +25,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ onClose }) => {
   const handleSignUp = (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg(null);
+    if (!role) { setErrorMsg('Choose a role to create an account.'); return; }
 
     const res = signUp({
       full_name: fullName,

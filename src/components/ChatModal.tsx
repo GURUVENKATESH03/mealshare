@@ -80,7 +80,7 @@ export const ChatModal: React.FC<ChatModalProps> = ({
       onClose={onClose}
       labelledBy="chat-title"
       maxWidth="max-w-2xl"
-      panelClassName="h-[580px] max-h-[calc(100vh-2rem)] flex flex-col overflow-hidden"
+      panelClassName="h-[580px] max-h-[calc(100dvh-2rem)] flex flex-col overflow-hidden"
     >
       {/* Header */}
       <div className="px-6 py-4 border-b border-[#E8DEC9] flex items-center justify-between bg-[#FAF7F2] shrink-0">

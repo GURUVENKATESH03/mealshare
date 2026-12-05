@@ -33,6 +33,7 @@ export async function getCategories(client: Pick<SupabaseClient, 'rpc'> = getSup
 }
 
 export async function createDonation(draft: DonationDraft, client: Pick<SupabaseClient, 'rpc'> = getSupabaseClient()): Promise<string> {
+  if (!Number.isFinite(draft.latitude) || draft.latitude < -90 || draft.latitude > 90 || !Number.isFinite(draft.longitude) || draft.longitude < -180 || draft.longitude > 180) throw new Error('Invalid pickup coordinates.');
   const { data, error } = await client.rpc('mealshare_create_donation', { details: draft });
   if (error) throw error;
   if (typeof data !== 'string') throw new Error('Invalid donation response.');

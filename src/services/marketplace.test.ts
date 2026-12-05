@@ -18,6 +18,14 @@ test('donation creation passes the draft as data to the trusted function', async
   assert.deepEqual(request, { name: 'mealshare_create_donation', params: { details: draft } });
 });
 
+test('invalid donation coordinates do not reach the API', async () => {
+  let called = false;
+  const client = { rpc: async () => { called = true; return { data: '42', error: null }; } } as unknown as Pick<SupabaseClient, 'rpc'>;
+  const draft = { title: 'Bread', category_id: '1', description: 'Fresh', quantity: 2, quantity_unit: 'loaves', city: 'Town', pickup_address: 'Main St', latitude: NaN, longitude: 2, expiry_time: '2030-01-01T00:00:00.000Z', image_url: null };
+  await assert.rejects(createDonation(draft, client), /coordinates/);
+  assert.equal(called, false);
+});
+
 test('delivery confirmation validates the pickup id and calls the server', async () => {
   let request: unknown;
   const client = { rpc: async (name: string, params: unknown) => { request = { name, params }; return { error: null }; } } as unknown as Pick<SupabaseClient, 'rpc'>;

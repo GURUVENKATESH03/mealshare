@@ -55,3 +55,8 @@ h1, h2, h3, h4, h5, h6, .font-display {
 ::-webkit-scrollbar-thumb:hover {
   background: #BAAC95;
 }
+@media (max-width: 767px) {
+  .app-shell button { min-width: 44px; min-height: 44px; }
+  .app-shell select { min-height: 44px; }
+  .app-shell input:not([type='checkbox']):not([type='radio']), .app-shell textarea { min-height: 44px; font-size: 16px; }
+}

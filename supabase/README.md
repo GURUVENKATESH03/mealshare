@@ -7,3 +7,5 @@ Before applying the candidate, recover and reconcile the complete schema and mig
 The separate `scripts/coarse_listing_location.sql` candidate depends on this safety migration. It is not currently deployed. Existing listings without structured safety rows retain their existing expiry behavior; new listings get pickup-window enforcement in the candidate claim, approval, pickup-start, and cancellation functions.
 
 The PGlite tests exercise selected SQL against minimal fixtures. They do not replace a full Supabase deployment, multi-connection concurrency tests, RLS audits, or end-to-end tests.
+
+The role-switch migration is also a staging candidate. It has local PostgreSQL fixture coverage but has not been applied to the hosted database. After staging, deploying, and verifying it, set `VITE_ROLE_SWITCH_ENABLED=true` in the frontend build environment and redeploy to expose the account switch.

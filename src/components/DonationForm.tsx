@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createDonation, getCategories, type FoodCategory } from '../services/marketplace.ts';
 import { formatFoodSafetyDetails, validatePickupWindow } from '../domain/foodSafety.ts';
+import { parseCoordinates } from '../services/location.ts';
 
 export function DonationForm({ onCreated }: { onCreated: () => void }) {
   const [error, setError] = useState('');
@@ -13,6 +14,7 @@ export function DonationForm({ onCreated }: { onCreated: () => void }) {
   const latitude = useRef<HTMLInputElement>(null);
   const longitude = useRef<HTMLInputElement>(null);
   const [locating, setLocating] = useState(false);
+  const locationRequest = useRef(0);
   const input = 'mt-1 w-full rounded-xl border border-ivory-border bg-white px-3 py-2 focus:outline-2 focus:outline-basil';
 
   useEffect(() => {
@@ -28,15 +30,23 @@ export function DonationForm({ onCreated }: { onCreated: () => void }) {
     }).finally(() => { if (active) setCategoriesLoading(false); });
     return () => { active = false; };
   }, [categoryAttempt]);
+  useEffect(() => () => { locationRequest.current++; }, []);
 
   function useMyLocation() {
+    if (!window.isSecureContext) { setError('Location requires HTTPS or localhost. Enter coordinates manually.'); return; }
     if (!navigator.geolocation) { setError('Location is not supported by this browser.'); return; }
     setLocating(true); setError('');
-    navigator.geolocation.getCurrentPosition(position => {
-      if (latitude.current) latitude.current.value = String(position.coords.latitude);
-      if (longitude.current) longitude.current.value = String(position.coords.longitude);
-      setLocating(false);
-    }, () => { setError('Location was unavailable. You can enter coordinates manually.'); setLocating(false); }, { timeout: 15000 });
+    const request = ++locationRequest.current;
+    const timer = window.setTimeout(() => { if (locationRequest.current === request) { locationRequest.current++; setLocating(false); setError('Finding your location timed out. You can enter coordinates manually.'); } }, 20000);
+    const finish = () => { window.clearTimeout(timer); if (locationRequest.current !== request) return false; locationRequest.current++; setLocating(false); return true; };
+    try { navigator.geolocation.getCurrentPosition(position => {
+      if (!finish()) return;
+      const coordinates = parseCoordinates(String(position.coords.latitude), String(position.coords.longitude));
+      if (!coordinates) { setError('Your device returned invalid coordinates. Enter them manually.'); return; }
+      if (latitude.current) latitude.current.value = String(coordinates.latitude);
+      if (longitude.current) longitude.current.value = String(coordinates.longitude);
+    }, error => { if (!finish()) return; setError(error.code === 1 ? 'Location permission was denied. You can enter coordinates manually.' : error.code === 3 ? 'Finding your location timed out. You can enter coordinates manually.' : 'Location was unavailable. You can enter coordinates manually.'); }, { timeout: 15000 }); }
+    catch { if (finish()) setError('Your browser could not start location. Enter coordinates manually.'); }
   }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -50,8 +60,10 @@ export function DonationForm({ onCreated }: { onCreated: () => void }) {
       if (Number.isNaN(date.getTime()) || date.getTime() <= Date.now()) throw new Error('Choose a future expiry time.');
       const window = validatePickupWindow(get('pickup_start'), get('pickup_end'), get('expiry_time'));
       const prepared = get('prepared_at');
+      const coordinates = parseCoordinates(get('latitude'), get('longitude'));
+      if (!coordinates) throw new Error('Enter valid pickup coordinates.');
       const description = formatFoodSafetyDetails({ description: get('description'), foodType: get('food_type'), preparedAt: prepared, allergens: get('ingredients'), storage: get('storage'), pickupWindow: `${new Date(window.start).toLocaleString()} – ${new Date(window.end).toLocaleString()}` });
-      await createDonation({ title: get('title'), category_id: get('category_id'), description, base_description: get('description'), quantity: Number(get('quantity')), quantity_unit: get('quantity_unit'), city: get('city'), pickup_address: get('pickup_address'), latitude: Number(get('latitude')), longitude: Number(get('longitude')), expiry_time: date.toISOString(), image_url: get('image_url') || null, food_type: get('food_type'), prepared_at: prepared ? new Date(prepared).toISOString() : null, allergens: get('ingredients'), storage_instructions: get('storage'), pickup_start: window.start, pickup_end: window.end, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', handling_acknowledged: fields.has('handling_acknowledged') });
+      await createDonation({ title: get('title'), category_id: get('category_id'), description, base_description: get('description'), quantity: Number(get('quantity')), quantity_unit: get('quantity_unit'), city: get('city'), pickup_address: get('pickup_address'), ...coordinates, expiry_time: date.toISOString(), image_url: get('image_url') || null, food_type: get('food_type'), prepared_at: prepared ? new Date(prepared).toISOString() : null, allergens: get('ingredients'), storage_instructions: get('storage'), pickup_start: window.start, pickup_end: window.end, time_zone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC', handling_acknowledged: fields.has('handling_acknowledged') });
       form.reset(); setMessage('Your food listing has been published.'); onCreated();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not publish the listing.');

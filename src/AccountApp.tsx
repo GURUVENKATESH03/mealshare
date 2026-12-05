@@ -11,7 +11,7 @@ export default function AccountApp() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState<PublicRole>('RECEIVER');
+  const [role, setRole] = useState<PublicRole | ''>('');
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -63,6 +63,7 @@ export default function AccountApp() {
   async function finishProfile(event: FormEvent) {
     event.preventDefault(); setBusy(true); setError('');
     try {
+      if (!role) throw new Error('Choose how you want to participate.');
       const created = await createAuthService().ensureProfile(name, role);
       setProfile(created); setNeedsProfile(false);
     } catch (err) {
@@ -78,6 +79,7 @@ export default function AccountApp() {
     try {
       const auth = createAuthService();
       if (mode === 'signup') {
+        if (!role) throw new Error('Choose how you want to participate.');
         const result = await auth.signUp({ email, password, fullName: name, role });
         setPassword('');
         if (!result.session) {
@@ -133,10 +135,11 @@ export default function AccountApp() {
 
   if (profile) return <AccountHome profile={profile} busy={busy} signOutError={error}
     onNameSaved={full_name => setProfile(current => current && { ...current, full_name })}
+    onRoleSaved={role => setProfile(current => current && { ...current, role })}
     onSignOut={() => { void signOut(); }} />;
 
   return (
-    <main className="min-h-screen bg-ivory px-4 py-10 sm:py-16">
+    <main className="app-shell min-h-[100dvh] bg-ivory px-4 py-10 sm:py-16">
       <div className="mx-auto max-w-md">
         <div className="mb-7 flex items-center gap-3 text-basil">
           <HeartHandshake aria-hidden="true" className="h-8 w-8" />
@@ -150,7 +153,7 @@ export default function AccountApp() {
               {error && <p role="alert" className="mt-4 rounded-xl bg-paprika-light p-3 text-sm text-paprika">{error}</p>}
               <form onSubmit={finishProfile} className="mt-6 space-y-4">
                 <div><label htmlFor="profile-name" className="font-semibold">Full name</label><input id="profile-name" className={inputClass} value={name} onChange={e => setName(e.target.value)} autoComplete="name" required /></div>
-                <div><label htmlFor="profile-role" className="font-semibold">I want to</label><select id="profile-role" className={inputClass} value={role} onChange={e => setRole(e.target.value as PublicRole)}><option value="RECEIVER">Receive food</option><option value="DONOR">Donate food</option><option value="RUNNER">Help as a community courier</option></select></div>
+                <div><label htmlFor="profile-role" className="font-semibold">I want to</label><select id="profile-role" className={inputClass} value={role} required onChange={e => setRole(e.target.value as PublicRole | '')}><option value="" disabled>Choose a role</option><option value="RECEIVER">Receive food</option><option value="DONOR">Donate food</option><option value="RUNNER">Help as a community courier</option></select></div>
                 <button type="submit" disabled={busy} className="w-full rounded-xl bg-basil px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? 'Please wait…' : 'Continue'}</button>
               </form>
               <button type="button" onClick={signOut} disabled={busy} className="mt-5 text-sm font-semibold text-basil underline">Use a different account</button>
@@ -166,7 +169,7 @@ export default function AccountApp() {
               <form onSubmit={submit} className="mt-6 space-y-4">
                 {mode === 'signup' && <>
                   <div><label htmlFor="account-name" className="font-semibold">Full name</label><input id="account-name" className={inputClass} value={name} onChange={e => setName(e.target.value)} autoComplete="name" required /></div>
-                  <div><label htmlFor="account-role" className="font-semibold">I want to</label><select id="account-role" className={inputClass} value={role} onChange={e => setRole(e.target.value as PublicRole)}><option value="RECEIVER">Receive food</option><option value="DONOR">Donate food</option><option value="RUNNER">Help as a community courier</option></select></div>
+                  <div><label htmlFor="account-role" className="font-semibold">I want to</label><select id="account-role" className={inputClass} value={role} required onChange={e => setRole(e.target.value as PublicRole | '')}><option value="" disabled>Choose a role</option><option value="RECEIVER">Receive food</option><option value="DONOR">Donate food</option><option value="RUNNER">Help as a community courier</option></select></div>
                 </>}
                 <div><label htmlFor="account-email" className="font-semibold">Email</label><input id="account-email" type="email" className={inputClass} value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required /></div>
                 <div><label htmlFor="account-password" className="font-semibold">Password</label><input id="account-password" type="password" className={inputClass} value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} required /></div>

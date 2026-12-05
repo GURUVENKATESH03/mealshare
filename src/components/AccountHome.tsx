@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import heroImage from '../assets/images/hero_surplus_food_1792770776138.jpg';
 import { Bell, HeartHandshake, MapPin, Radio, ArrowRight } from 'lucide-react';
 import type { AccountProfile } from '../services/auth.ts';
@@ -13,6 +13,11 @@ import { ModerationPanel } from './ModerationPanel.tsx';
 import { DonorFeedback } from './DonorFeedback.tsx';
 
 type Page = 'discover' | 'map' | 'requests' | 'messages' | 'pickups' | 'notifications' | 'donations' | 'account' | 'moderation';
+const pages: Page[] = ['discover', 'map', 'requests', 'messages', 'pickups', 'notifications', 'donations', 'account', 'moderation'];
+function pageFromHash(): Page {
+  const candidate = window.location.hash.slice(1) as Page;
+  return pages.includes(candidate) ? candidate : 'discover';
+}
 
 type AccountHomeProps = {
   profile: AccountProfile;
@@ -20,30 +25,37 @@ type AccountHomeProps = {
   signOutError: string;
   onSignOut: () => void;
   onNameSaved: (name: string) => void;
+  onRoleSaved: (role: 'DONOR' | 'RECEIVER') => void;
 };
 
-export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSaved }: AccountHomeProps) {
+export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSaved, onRoleSaved }: AccountHomeProps) {
   const [revision, setRevision] = useState(0);
-  const [page, setPage] = useState<Page>('discover');
-  const [dataSaver, setDataSaver] = useState(() => {
-    try {
-      const preference = window.localStorage.getItem('mealshare-data-saver');
-      if (preference !== null) return preference === 'on';
-    } catch { /* Fall back to the browser's preference. */ }
-    return (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-  });
-  function toggleDataSaver() {
-    const next = !dataSaver;
-    setDataSaver(next);
-    try { window.localStorage.setItem('mealshare-data-saver', next ? 'on' : 'off'); } catch { /* The preference remains active for this session. */ }
+  const [page, setCurrentPage] = useState<Page>(pageFromHash);
+  useEffect(() => {
+    // Remove the obsolete preference left by earlier versions of the app.
+    try { window.localStorage.removeItem('mealshare-data-saver'); } catch { /* Storage may be unavailable. */ }
+  }, []);
+  const allowed = (candidate: Page) => candidate !== 'donations' || profile.role === 'DONOR';
+  const canOpen = (candidate: Page) => allowed(candidate) && (candidate !== 'moderation' || profile.role === 'ADMIN') && (candidate !== 'requests' || (profile.role !== 'ADMIN' && profile.role !== 'RUNNER')) && (!['messages', 'pickups'].includes(candidate) || profile.role !== 'ADMIN');
+  useEffect(() => {
+    const onHistory = () => setCurrentPage(pageFromHash());
+    window.addEventListener('popstate', onHistory);
+    return () => window.removeEventListener('popstate', onHistory);
+  }, []);
+  useEffect(() => {
+    if (!canOpen(page)) { window.history.replaceState(null, '', '#discover'); setCurrentPage('discover'); }
+  }, [page, profile.role]);
+  function setPage(next: Page) {
+    if (next !== page) window.history.pushState(null, '', `#${next}`);
+    setCurrentPage(next);
   }
   const refresh = () => setRevision(value => value + 1);
   const isParticipant = profile.role !== 'ADMIN';
   const nav = (label: string, target: Page, icon?: ReactNode) => <button type="button" onClick={() => setPage(target)} aria-current={page === target ? 'page' : undefined} className={`flex items-center gap-2 whitespace-nowrap border-b-2 px-1 py-5 text-sm font-semibold transition ${page === target ? 'border-amber-600 text-coffee-dark' : 'border-transparent text-coffee-light hover:text-coffee-dark'}`}>{icon}{label}</button>;
-  return <div className="flex min-h-screen flex-col bg-ivory text-coffee-dark">
-    <header className="border-b border-ivory-border bg-ivory"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-6 px-4 sm:px-6">
-      <button type="button" onClick={() => setPage('discover')} className="flex items-center gap-2 py-3 text-xl font-bold" aria-label="FoodSaver home"><span className="rounded-xl bg-basil p-2 text-white"><HeartHandshake size={20} /></span>Food<span className="-ml-2 text-amber-600">Saver</span></button>
-      <nav aria-label="Main navigation" className="order-3 flex w-full gap-6 overflow-x-auto md:order-none md:w-auto">{nav('Discover Food','discover')}
+  return <div className="app-shell flex min-h-[100dvh] flex-col bg-ivory text-coffee-dark">
+    <header className="border-b border-ivory-border bg-ivory"><div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-2 px-4 sm:gap-x-6 sm:px-6">
+      <button type="button" onClick={() => setPage('discover')} className="flex items-center gap-2 py-3 text-lg font-bold sm:text-xl" aria-label="FoodSaver home"><span className="rounded-xl bg-basil p-2 text-white"><HeartHandshake size={20} /></span>Food<span className="-ml-2 text-amber-600">Saver</span></button>
+      <nav aria-label="Main navigation" className="hidden items-center gap-6 overflow-x-auto md:flex">{nav('Discover Food','discover')}
         {nav('Live Map', 'map', <MapPin size={16} />)}
         {isParticipant && profile.role !== 'RUNNER' && nav(profile.role === 'DONOR' ? 'Food Requests' : 'My Requests','requests')}
         {profile.role === 'DONOR' && nav('My Donations','donations')}
@@ -52,19 +64,20 @@ export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSave
         {nav('Account', 'account')}
         {profile.role === 'ADMIN' && nav('Safety reports', 'moderation')}
       </nav>
-      <div className="flex items-center gap-3"><button type="button" onClick={toggleDataSaver} aria-pressed={dataSaver} className="rounded-lg border border-ivory-border bg-white px-3 py-2 text-sm font-semibold">Data saver {dataSaver ? 'on' : 'off'}</button><button type="button" onClick={() => setPage('notifications')} className="rounded-lg p-2 hover:bg-white" aria-label="View notifications"><Bell size={19} /></button><span className="hidden text-sm font-semibold sm:inline">{profile.full_name} <span className="ml-1 rounded bg-white px-2 py-1 text-xs text-coffee-light">{profile.role === 'RUNNER' ? 'COURIER' : profile.role}</span></span><button type="button" onClick={onSignOut} disabled={busy} className="rounded-lg border border-ivory-border bg-white px-3 py-2 text-sm font-semibold disabled:opacity-50">Sign out</button></div>
+      <div className="flex items-center gap-3"><button type="button" onClick={() => setPage('notifications')} className="rounded-lg p-2 hover:bg-white" aria-label="View notifications"><Bell size={19} /></button><span className="hidden text-sm font-semibold sm:inline">{profile.full_name} <span className="ml-1 rounded bg-white px-2 py-1 text-xs text-coffee-light">{profile.role === 'RUNNER' ? 'COURIER' : profile.role}</span></span><button type="button" onClick={onSignOut} disabled={busy} className="rounded-lg border border-ivory-border bg-white px-3 py-2 text-sm font-semibold disabled:opacity-50">Sign out</button></div>
+      <label className="order-3 block w-full pb-3 md:hidden"><span className="sr-only">Navigate to</span><select value={page} onChange={event => setPage(event.target.value as Page)} className="w-full rounded-xl border border-ivory-border bg-white px-3 py-3 text-sm font-semibold text-coffee-dark"><option value="discover">Discover Food</option><option value="map">Live Map</option>{isParticipant && profile.role !== 'RUNNER' && <option value="requests">{profile.role === 'DONOR' ? 'Food Requests' : 'My Requests'}</option>}{profile.role === 'DONOR' && <option value="donations">My Donations</option>}{isParticipant && <option value="messages">Messages</option>}{isParticipant && <option value="pickups">{profile.role === 'RUNNER' ? 'Courier Jobs' : 'Live Tracking'}</option>}<option value="notifications">Notifications</option><option value="account">Account</option>{profile.role === 'ADMIN' && <option value="moderation">Safety reports</option>}</select></label>
     </div>{signOutError && <p role="alert" className="mx-auto max-w-7xl px-4 pb-3 text-sm text-paprika">{signOutError}</p>}</header>
     <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-16 sm:px-8">
       {page === 'discover' && <div className="mt-6 space-y-8"><div className="relative rounded-3xl bg-[#1E1611] text-[#FAF7F2] overflow-hidden shadow-md">
               <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
-                <div className={`${dataSaver ? 'lg:col-span-12' : 'lg:col-span-7'} p-6 sm:p-10 lg:p-12 flex flex-col justify-center`}>
+                <div className="lg:col-span-7 p-5 sm:p-10 lg:p-12 flex flex-col justify-center">
                   <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#D97706] mb-3 font-semibold">
                     <span>Zero Food Waste</span>
                     <span aria-hidden="true">·</span>
                     <span>Community Food Sharing</span>
                   </div>
 
-                  <h1 className="font-display font-extrabold text-3xl sm:text-4xl lg:text-5xl tracking-tight text-white leading-[1.15]" style={{ textWrap: 'balance' }}>
+                  <h1 className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl tracking-tight text-white leading-[1.15]" style={{ textWrap: 'balance' }}>
                     Rescue Edible Surplus Food. Feed Communities.
                   </h1>
 
@@ -72,7 +85,7 @@ export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSave
                     FoodSaver connects people with surplus food to local receivers and food pantries. Discover available food and coordinate collection with your community.
                   </p>
 
-                  <div className="mt-8 flex flex-wrap items-center gap-3">
+                  <div className="mt-5 sm:mt-8 flex flex-wrap items-center gap-3">
                     <button
                       onClick={() => setPage('map')}
                       className="px-5 py-2.5 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-semibold shadow-xs transition-colors flex items-center gap-2"
@@ -102,20 +115,20 @@ export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSave
                   </div>
                 </div>
 
-                {!dataSaver && <div className="lg:col-span-5 relative min-h-[260px] lg:min-h-full">
+                <div className="hidden sm:block lg:col-span-5 relative min-h-[260px] lg:min-h-full">
                   <img src={heroImage} alt="Community food rescue with fresh bakery and produce crates" className="absolute inset-0 h-full w-full object-cover" />
                   <div className="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-r from-[#1E1611] via-transparent to-transparent opacity-80" />
-                </div>}
+                </div>
               </div>
-            </div><AvailableListings role={profile.role} revision={revision} onRequested={refresh} dataSaver={dataSaver} /></div>}
-      {page === 'map' && <AvailableListings role={profile.role} revision={revision} onRequested={refresh} openMap={1} dataSaver={dataSaver} />}
+            </div><AvailableListings role={profile.role} revision={revision} onRequested={refresh} /></div>}
+      {page === 'map' && <AvailableListings role={profile.role} revision={revision} onRequested={refresh} openMap={1} />}
       {page === 'requests' && <div className="py-8"><p className="text-xs font-bold uppercase tracking-widest text-amber-600">{profile.role === 'DONOR' ? 'Donor' : 'Receiver'} dashboard</p><h1 className="mt-3 text-3xl font-bold">{profile.role === 'DONOR' ? 'Food Requests' : 'My Surplus Food Requests'}</h1><p className="mt-2 text-coffee-light">Track requests and coordinate pickups with your community.</p><ClaimsPanel role={profile.role} revision={revision} onChange={refresh} /></div>}
       {page === 'messages' && <div className="py-8"><h1 className="text-3xl font-bold">Messages</h1><p className="mt-2 text-coffee-light">Open a request or pickup to view its conversation.</p>{profile.role === 'RUNNER' ? <PickupsPanel role={profile.role} revision={revision} onChange={refresh} /> : <ClaimsPanel role={profile.role} revision={revision} onChange={refresh} />}</div>}
       {page === 'pickups' && <div className="py-8"><h1 className="text-3xl font-bold">{profile.role === 'RUNNER' ? 'Community Courier' : 'Live Tracking'}</h1><p className="mt-2 text-coffee-light">Manage pickups and handover verification.</p><PickupsPanel role={profile.role} revision={revision} onChange={refresh} /></div>}
       {page === 'notifications' && <div className="py-8"><h1 className="text-3xl font-bold">Notifications</h1><NotificationsPanel revision={revision} /></div>}
-      {page === 'account' && <AccountOverview profile={profile} revision={revision} onNameSaved={onNameSaved} />}
+      {page === 'account' && <AccountOverview profile={profile} revision={revision} onNameSaved={onNameSaved} onRoleSaved={onRoleSaved} />}
       {page === 'moderation' && profile.role === 'ADMIN' && <ModerationPanel />}
       {page === 'donations' && profile.role === 'DONOR' && <div className="py-8"><h1 className="text-3xl font-bold">My Donations</h1><DonorListings revision={revision} onChange={refresh} /><DonationForm onCreated={refresh} /><DonorFeedback revision={revision} /></div>}
-    </main><footer className="border-t border-ivory-border px-6 py-6 text-center text-xs text-coffee-light">FoodSaver · Community surplus food coordination · Zero waste</footer>
+    </main><footer className="border-t border-ivory-border px-6 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center text-xs text-coffee-light">FoodSaver · Community surplus food coordination · Zero waste</footer>
   </div>;
 }

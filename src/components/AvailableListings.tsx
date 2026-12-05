@@ -1,12 +1,13 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getAvailableListings, getListingImageUrl, isListingDisplayable, type PublicListing } from '../services/listings.ts';
 import { claimDonation, requestCourier } from '../services/marketplace.ts';
 import { calculateDistanceKm } from '../domain/rules.ts';
 import { getSupabaseClient } from '../services/supabase.ts';
+import { clearLocation, loadLocation, parseCoordinates, saveLocation, type Coordinates } from '../services/location.ts';
 
 const ListingMap = lazy(() => import('./ListingMap.tsx').then(module => ({ default: module.ListingMap })));
 
-export function AvailableListings({ role, revision, onRequested, openMap = 0, dataSaver = false }: { role: string; revision: number; onRequested: () => void; openMap?: number; dataSaver?: boolean }) {
+export function AvailableListings({ role, revision, onRequested, openMap = 0 }: { role: string; revision: number; onRequested: () => void; openMap?: number }) {
   const [listings, setListings] = useState<PublicListing[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -17,9 +18,15 @@ export function AvailableListings({ role, revision, onRequested, openMap = 0, da
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState('');
   const [showMap, setShowMap] = useState(false);
-  const [position, setPosition] = useState<{ latitude: number; longitude: number } | null>(null);
-  const [radius, setRadius] = useState(10);
-  const [sort, setSort] = useState<'expiry' | 'nearest'>('expiry');
+  const [position, setPosition] = useState<Coordinates | null>(() => { try { return loadLocation(window.localStorage); } catch { return null; } });
+  const [radius, setRadius] = useState(0);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState('');
+  const [manualLocation, setManualLocation] = useState(false);
+  const [manualLatitude, setManualLatitude] = useState('');
+  const [manualLongitude, setManualLongitude] = useState('');
+  const locationRequest = useRef(0);
+  const [sort, setSort] = useState<'expiry' | 'nearest'>(position ? 'nearest' : 'expiry');
   const [reportId, setReportId] = useState<string | null>(null);
   const [reportReason, setReportReason] = useState('');
   const [reportCategory, setReportCategory] = useState('');
@@ -33,6 +40,8 @@ export function AvailableListings({ role, revision, onRequested, openMap = 0, da
     const timer = window.setInterval(() => setClock(Date.now()), 30000);
     return () => window.clearInterval(timer);
   }, []);
+
+  useEffect(() => () => { locationRequest.current++; }, []);
 
   useEffect(() => {
     let active = true;
@@ -71,7 +80,7 @@ export function AvailableListings({ role, revision, onRequested, openMap = 0, da
     const matchesSearch = [item.title, item.description, item.city, item.donor_name].some(value => value?.toLowerCase().includes(search.trim().toLowerCase()));
     const matchesCategory = !category || item.category === category;
     const distance = position && item.latitude !== null && item.longitude !== null ? calculateDistanceKm(position, { latitude: item.latitude, longitude: item.longitude }) : null;
-    return matchesSearch && matchesCategory && (!savedOnly || savedIds.includes(item.id)) && (!position || (distance !== null && distance <= radius));
+    return matchesSearch && matchesCategory && (!savedOnly || savedIds.includes(item.id)) && (!position || radius === 0 || (distance !== null && distance <= radius));
   }).sort((a, b) => {
     if (sort === 'expiry' || !position) return new Date(a.expiry_time).getTime() - new Date(b.expiry_time).getTime();
     if (a.latitude === null || a.longitude === null) return 1;
@@ -80,8 +89,27 @@ export function AvailableListings({ role, revision, onRequested, openMap = 0, da
   }), [currentListings, search, category, position, radius, sort, savedOnly, savedIds]);
 
   function useMyLocation() {
-    if (!navigator.geolocation) { setError('Location is not available in this browser.'); return; }
-    navigator.geolocation.getCurrentPosition(value => { setPosition({ latitude: value.coords.latitude, longitude: value.coords.longitude }); setError(''); }, () => setError('Location was not available. You can still browse all listings.'), { timeout: 15000 });
+    if (!window.isSecureContext) { setLocationError('Location requires HTTPS or localhost. Use manual coordinates or open the secure site.'); return; }
+    if (!navigator.geolocation) { setLocationError('Location is not available in this browser. You can still browse all listings.'); return; }
+    setLocating(true); setLocationError('');
+    const request = ++locationRequest.current;
+    const timer = window.setTimeout(() => { if (locationRequest.current === request) { locationRequest.current++; setLocating(false); setLocationError('Finding your location timed out. Try again or enter coordinates manually.'); } }, 20000);
+    const finish = () => { window.clearTimeout(timer); if (locationRequest.current !== request) return false; locationRequest.current++; setLocating(false); return true; };
+    try { navigator.geolocation.getCurrentPosition(value => {
+      if (!finish()) return;
+      const coordinates = parseCoordinates(String(value.coords.latitude), String(value.coords.longitude));
+      if (!coordinates) { setLocationError('Your device returned an invalid location. Try again or enter coordinates manually.'); return; }
+      updateLocation(coordinates);
+    }, error => { if (!finish()) return; setLocationError(error.code === 1 ? 'Location permission was denied. Enable location access in your browser settings, then try again.' : error.code === 3 ? 'Finding your location timed out. Check your device location settings and try again.' : 'Your location is unavailable. Check your device settings and try again.'); }, { timeout: 15000, maximumAge: 60000 }); }
+    catch { if (finish()) setLocationError('Your browser could not start location. Try again or enter coordinates manually.'); }
+  }
+  function updateLocation(value: Coordinates) {
+    setPosition(value); setSort('nearest'); setLocationError('');
+    try { saveLocation(window.localStorage, value); } catch { /* Browsing remains available without storage. */ }
+  }
+  function forgetLocation() {
+    setPosition(null); setRadius(0); setSort('expiry');
+    try { clearLocation(window.localStorage); } catch { /* Browsing remains available without storage. */ }
   }
 
   async function claim(listing: PublicListing) {
@@ -134,19 +162,21 @@ export function AvailableListings({ role, revision, onRequested, openMap = 0, da
     <p className="mt-4 rounded-xl border border-ivory-border bg-white p-3 text-sm text-coffee-light">Food details and allergen information are provided by donors and are not verified. Ratings and handover codes do not certify food safety. If you are unsure about food, do not consume it.</p>
     <div className="mt-4 space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-ivory-border bg-white p-4">
-        <div><p className="text-sm font-bold">{position ? 'Using your current location' : 'Browse all available food'}</p><p className="mt-1 text-xs text-coffee-light">{position ? 'Distances are calculated from your device location.' : 'Use your location to find food nearby.'}</p></div>
-        <div className="flex flex-wrap items-center gap-3"><button type="button" onClick={useMyLocation} className="rounded-xl bg-basil px-4 py-2 text-xs font-semibold text-white">{position ? 'Refresh location' : 'Use my current location'}</button>{position && <><label className="text-sm">Within <select value={radius} onChange={event => setRadius(Number(event.target.value))} className="rounded-lg border border-ivory-border p-1"><option value={3}>3 km</option><option value={5}>5 km</option><option value={10}>10 km</option><option value={25}>25 km</option></select></label><button type="button" onClick={() => { setPosition(null); setSort('expiry'); }} className="text-sm text-basil underline">Clear location</button></>}</div>
+        <div><p className="text-sm font-bold">{position ? 'Using your selected location' : 'Browse all available food'}</p><p className="mt-1 text-xs text-coffee-light">{position ? 'Saved on this device until you clear it; distances are estimates.' : 'Use your location to find food nearby.'}</p></div>
+        <div className="flex flex-wrap items-center gap-3"><button type="button" onClick={useMyLocation} disabled={locating} className="min-h-11 rounded-xl bg-basil px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{locating ? 'Finding location…' : position ? 'Refresh location' : 'Use my current location'}</button><button type="button" onClick={() => setManualLocation(value => !value)} className="min-h-11 text-sm font-semibold text-basil underline">{manualLocation ? 'Hide manual entry' : 'Enter coordinates'}</button>{position && <><label className="text-sm">Within <select value={radius} onChange={event => setRadius(Number(event.target.value))} className="min-h-11 rounded-lg border border-ivory-border p-1"><option value={0}>Any distance</option><option value={3}>3 km</option><option value={5}>5 km</option><option value={10}>10 km</option><option value={25}>25 km</option></select></label><button type="button" disabled={locating} onClick={forgetLocation} className="min-h-11 text-sm text-basil underline disabled:opacity-50">Clear location</button></>}</div>
       </div>
+      {manualLocation && <form onSubmit={event => { event.preventDefault(); const value = parseCoordinates(manualLatitude, manualLongitude); if (!value) { setLocationError('Enter a valid latitude (-90 to 90) and longitude (-180 to 180).'); return; } updateLocation(value); setManualLocation(false); }} className="grid gap-3 rounded-xl border border-ivory-border bg-white p-4 sm:grid-cols-2"><label className="text-sm font-semibold">Latitude<input type="number" step="any" min="-90" max="90" required value={manualLatitude} onChange={event => setManualLatitude(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-ivory-border px-3" /></label><label className="text-sm font-semibold">Longitude<input type="number" step="any" min="-180" max="180" required value={manualLongitude} onChange={event => setManualLongitude(event.target.value)} className="mt-1 min-h-11 w-full rounded-lg border border-ivory-border px-3" /></label><button type="submit" disabled={locating} className="min-h-11 rounded-lg bg-basil px-4 text-sm font-semibold text-white disabled:opacity-50">Use coordinates</button></form>}
+      {locationError && <p role="alert" className="text-sm text-paprika">{locationError}</p>}
       <div className="flex flex-wrap items-center gap-3"><label className="block w-full max-w-md"><span className="sr-only">Search food</span><input type="search" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search food, donor or city" className="w-full rounded-xl border border-ivory-border bg-white px-4 py-2.5 text-sm" /></label>{!openMap && <button type="button" onClick={() => setShowMap(value => !value)} className="text-sm font-semibold text-basil underline">{showMap ? 'Hide map' : 'Show map'}</button>}</div>
-      <div className="flex flex-wrap items-center gap-4"><label className="text-sm font-semibold">Sort by <select value={sort} onChange={event => setSort(event.target.value as 'expiry' | 'nearest')} className="rounded-lg border border-ivory-border bg-white p-2"><option value="expiry">Expiring soon</option><option value="nearest" disabled={!position}>Nearest (requires location)</option></select></label><span className="text-sm text-coffee-light">{filtered.length} {filtered.length === 1 ? 'listing' : 'listings'}</span>{(search || category || position || savedOnly) && <button type="button" onClick={() => { setSearch(''); setCategory(''); setPosition(null); setSort('expiry'); setSavedOnly(false); }} className="text-sm font-semibold text-basil underline">Clear filters</button>}</div>
+      <div className="flex flex-wrap items-center gap-4"><label className="text-sm font-semibold">Sort by <select value={sort} onChange={event => setSort(event.target.value as 'expiry' | 'nearest')} className="rounded-lg border border-ivory-border bg-white p-2"><option value="expiry">Expiring soon</option><option value="nearest" disabled={!position}>Nearest (requires location)</option></select></label><span className="text-sm text-coffee-light">{filtered.length} {filtered.length === 1 ? 'listing' : 'listings'}</span>{(search || category || position || savedOnly) && <button type="button" disabled={locating} onClick={() => { setSearch(''); setCategory(''); forgetLocation(); setSavedOnly(false); }} className="min-h-11 text-sm font-semibold text-basil underline disabled:opacity-50">Clear filters</button>}</div>
       <button type="button" aria-pressed={savedOnly} onClick={() => setSavedOnly(value => !value)} className={`rounded-xl border border-ivory-border px-4 py-2 text-sm font-semibold ${savedOnly ? 'bg-basil text-white' : 'bg-white text-coffee-dark'}`}>{savedOnly ? 'Showing saved food' : 'Show saved food'}</button>
       <div className="flex gap-2 overflow-x-auto pb-2" aria-label="Food categories"><button type="button" aria-pressed={!category} onClick={() => setCategory('')} className={`whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold ${!category ? 'bg-coffee-dark text-white' : 'border border-ivory-border bg-white'}`}>All Food ({currentListings.length})</button>{categories.map(name => <button type="button" key={name} aria-pressed={category === name} onClick={() => setCategory(name)} className={`whitespace-nowrap rounded-xl px-4 py-2 text-xs font-semibold ${category === name ? 'bg-coffee-dark text-white' : 'border border-ivory-border bg-white'}`}>{name} ({currentListings.filter(item => item.category === name).length})</button>)}</div>
     </div>
-    {(openMap || showMap) && <Suspense fallback={<p role="status" className="mt-3 text-sm text-coffee-light">Loading map…</p>}><ListingMap listings={filtered} /></Suspense>}
+    {(openMap || showMap) && <Suspense fallback={<p role="status" className="mt-3 text-sm text-coffee-light">Loading map…</p>}><ListingMap listings={filtered} position={position} /></Suspense>}
     {loading ? <p role="status" className="mt-3 text-sm text-coffee-light">Loading listings…</p>
       : filtered.length === 0 && !error ? <p className="mt-3 text-sm text-coffee-light">{savedOnly ? 'No available saved food matches your filters.' : currentListings.length === 0 ? 'No food is available right now. Check back later for new listings.' : 'No food matches your filters right now.'}</p>
       : <ul className="mt-5 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{filtered.map(listing => <li key={listing.id} className="overflow-hidden rounded-2xl border border-ivory-border bg-white p-4">
-        {!dataSaver && (getListingImageUrl(listing.image_url) ? <img src={getListingImageUrl(listing.image_url)!} alt={listing.title} loading="lazy" onError={event => { event.currentTarget.hidden = true; }} className="mb-3 h-40 w-full rounded-lg object-cover" /> : <div className="mb-3 h-40 rounded-lg bg-ivory" aria-hidden="true" />)}
+        {getListingImageUrl(listing.image_url) ? <img src={getListingImageUrl(listing.image_url)!} alt={listing.title} loading="lazy" onError={event => { event.currentTarget.hidden = true; }} className="mb-3 h-40 w-full rounded-lg object-cover" /> : <div className="mb-3 h-40 rounded-lg bg-ivory" aria-hidden="true" />}
         <h3 className="font-bold text-coffee-dark">{listing.title}</h3>
         {listing.donor_name && <p className="mt-1 text-sm text-coffee-light">From {listing.donor_name}{listing.donor_rating !== null && listing.donor_rating !== undefined && ` · ${listing.donor_rating} / 5 (${listing.rating_count ?? 0} ${listing.rating_count === 1 ? 'review' : 'reviews'})`}</p>}
         <button type="button" disabled={savingId !== null} aria-pressed={savedIds.includes(listing.id)} onClick={() => { void toggleSaved(listing.id); }} className="mt-2 text-sm font-semibold text-basil underline disabled:opacity-50">{savedIds.includes(listing.id) ? 'Remove from saved' : 'Save food'}</button>
