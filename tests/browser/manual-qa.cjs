@@ -22,6 +22,9 @@ const assert = require('node:assert/strict');
   ]) {
     const context = await browser.newContext({ viewport: scenario.viewport, geolocation: { latitude: 12.97, longitude: 77.59 }, permissions: scenario.denied ? [] : ['geolocation'] });
     const page = await context.newPage();
+    if (scenario.name === 'mobile') await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'share', { configurable: true, value: async data => { window.__sharedListing = data; } });
+    });
     if (scenario.geo) await page.addInitScript(kind => {
       if (kind === 'insecure') Object.defineProperty(window, 'isSecureContext', { value: false });
       else if (kind === 'unsupported') Object.defineProperty(navigator, 'geolocation', { value: undefined });
@@ -93,6 +96,10 @@ const assert = require('node:assert/strict');
     await page.screenshot({ path: path.join(output, `${scenario.name}.png`), fullPage: true });
     console.log(JSON.stringify({ scenario: scenario.name, pass: true, calls, errors }));
     if (scenario.name === 'mobile') {
+      await page.getByRole('button', { name: 'Share QA bread' }).click();
+      const shared = await page.evaluate(() => window.__sharedListing);
+      assert.match(shared.text, /QA bread/);
+      assert.doesNotMatch(shared.text, /12\.98|77\.59/);
       await page.getByRole('searchbox', { name: 'Search food' }).fill('<script> & '.repeat(100));
       await page.getByText('No food matches your filters right now.').waitFor();
       await page.screenshot({ path: path.join(output, 'long-search.png'), fullPage: true });

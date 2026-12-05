@@ -4,6 +4,7 @@ import { claimDonation, requestCourier } from '../services/marketplace.ts';
 import { calculateDistanceKm } from '../domain/rules.ts';
 import { getSupabaseClient } from '../services/supabase.ts';
 import { clearLocation, loadLocation, parseCoordinates, saveLocation, type Coordinates } from '../services/location.ts';
+import { formatListingShare } from '../domain/shareListing.ts';
 
 const ListingMap = lazy(() => import('./ListingMap.tsx').then(module => ({ default: module.ListingMap })));
 
@@ -158,6 +159,18 @@ export function AvailableListings({ role, revision, onRequested, openMap = 0 }: 
     else setSavedIds(current => saved ? [...current, id] : current.filter(item => item !== id));
     setSavingId(null);
   }
+  async function shareListing(listing: PublicListing) {
+    setError(''); setNotice('');
+    const text = formatListingShare(listing, `${window.location.origin}/`);
+    try {
+      if (navigator.share) await navigator.share({ title: 'Food available on FoodSaver', text });
+      else if (navigator.clipboard?.writeText) { await navigator.clipboard.writeText(text); setNotice('Listing summary copied. You can paste it into a message.'); }
+      else setError('Sharing is not available in this browser.');
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setError('Could not share this listing. Please try again.');
+    }
+  }
 
   return <section className="mt-8" aria-labelledby="available-heading">
     <div className="flex items-center justify-between gap-3">
@@ -188,6 +201,7 @@ export function AvailableListings({ role, revision, onRequested, openMap = 0 }: 
         <h3 className="font-bold text-coffee-dark">{listing.title}</h3>
         {listing.donor_name && <p className="mt-1 text-sm text-coffee-light">From {listing.donor_name}{listing.donor_rating !== null && listing.donor_rating !== undefined && ` · ${listing.donor_rating} / 5 (${listing.rating_count ?? 0} ${listing.rating_count === 1 ? 'review' : 'reviews'})`}</p>}
         <button type="button" disabled={savingId !== null} aria-pressed={savedIds.includes(listing.id)} onClick={() => { void toggleSaved(listing.id); }} className="mt-2 text-sm font-semibold text-basil underline disabled:opacity-50">{savedIds.includes(listing.id) ? 'Remove from saved' : 'Save food'}</button>
+        <button type="button" onClick={() => { void shareListing(listing); }} className="ml-4 mt-2 text-sm font-semibold text-basil underline" aria-label={`Share ${listing.title}`}>Share</button>
         {listing.description && <p className="mt-1 whitespace-pre-line text-sm text-coffee-light">{listing.description}</p>}
         <p className="mt-2 text-sm text-coffee-light">{[listing.category, listing.city, listing.quantity === null ? null : `${listing.quantity} ${listing.quantity_unit ?? ''}`.trim()].filter(Boolean).join(' · ')}</p>
         {listing.pickup_start && listing.pickup_end && Number.isFinite(Date.parse(listing.pickup_start)) && <p className="mt-1 text-sm text-coffee-light">Pickup: {new Date(listing.pickup_start).toLocaleString()} – {new Date(listing.pickup_end).toLocaleString()}</p>}
