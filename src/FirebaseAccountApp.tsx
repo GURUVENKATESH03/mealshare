@@ -5,6 +5,8 @@ import type { AccountProfile, PublicRole } from './services/auth.ts';
 import { getFirebaseAuth, signInWithFirebaseGoogle, signOutFirebase } from './services/firebaseAuth.ts';
 import { resolveFirebaseAccount } from './services/firebaseAccount.ts';
 import { AccountHome } from './components/AccountHome.tsx';
+import { accountConnectionError, googleSignInError, loginErrorDetails } from './services/loginErrors.ts';
+import { actionToast } from './services/actionToasts.ts';
 
 export default function FirebaseAccountApp() {
   const [profile, setProfile] = useState<AccountProfile | null>(null);
@@ -16,6 +18,11 @@ export default function FirebaseAccountApp() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  function connectionFailed(cause: unknown) {
+    console.error('FoodSaver account connection failed', loginErrorDetails(cause));
+    setError(accountConnectionError(cause));
+  }
+
   async function resolve(current: User) {
     if (!current.email || !current.emailVerified) throw new Error('A verified Google email address is required.');
     const account = await resolveFirebaseAccount(null);
@@ -26,11 +33,18 @@ export default function FirebaseAccountApp() {
   useEffect(() => {
     let active = true;
     void (async () => {
+      let current: User | null = null;
       try {
         const auth = getFirebaseAuth();
         await auth.authStateReady();
-        if (active && auth.currentUser) { setUser(auth.currentUser); await resolve(auth.currentUser); }
-      } catch { if (active) setError('Could not connect your Firebase account to FoodSaver. Check the Firebase and Supabase connection settings.'); }
+        current = auth.currentUser;
+        if (active && current) { setUser(current); await resolve(current); }
+      } catch (cause) {
+        if (active) {
+          if (current) connectionFailed(cause);
+          else { console.error('FoodSaver session initialization failed', loginErrorDetails(cause)); setError('Could not start sign-in. Please reload and try again.'); }
+        }
+      }
       finally { if (active) setInitializing(false); }
     })();
     return () => { active = false; };
@@ -39,12 +53,17 @@ export default function FirebaseAccountApp() {
   async function signIn() {
     setBusy(true); setError('');
     try {
-      const current = await signInWithFirebaseGoogle();
+      let current: User;
+      try { current = await signInWithFirebaseGoogle(); }
+      catch (cause) {
+        console.error('FoodSaver Google sign-in failed', loginErrorDetails(cause));
+        setError(googleSignInError(cause));
+        actionToast.error(googleSignInError(cause));
+        return;
+      }
       setUser(current);
-      await resolve(current);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : '';
-      setError(message.includes('verified Google') ? message : 'Could not complete Google sign-in. Check that Google sign-in and the Supabase Firebase connection are enabled.');
+      try { await resolve(current); actionToast.success('Google sign-in successful.'); }
+      catch (cause) { connectionFailed(cause); actionToast.error(accountConnectionError(cause)); }
     } finally { setBusy(false); }
   }
 
@@ -55,8 +74,11 @@ export default function FirebaseAccountApp() {
       const account = await resolveFirebaseAccount({ name, role });
       if (!account || account.requires_role) throw new Error('Your profile is not ready.');
       setProfile(account); setNeedsProfile(false);
+      actionToast.success('Your profile is ready. Welcome to FoodSaver!');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not complete your profile.');
+      console.error('FoodSaver profile setup failed', loginErrorDetails(err));
+      setError('Could not save your profile. Please check your details and try again.');
+      actionToast.error('Could not save your profile. Please try again.');
     } finally { setBusy(false); }
   }
 
@@ -64,15 +86,15 @@ export default function FirebaseAccountApp() {
     if (!user || busy) return;
     setBusy(true);
     setError('');
-    try { await resolve(user); }
-    catch { setError('Could not connect your account. Please try again.'); }
+    try { await resolve(user); actionToast.success('Your account is connected.'); }
+    catch (cause) { connectionFailed(cause); actionToast.error(accountConnectionError(cause)); }
     finally { setBusy(false); }
   }
 
   async function signOut() {
     setBusy(true); setError('');
-    try { await signOutFirebase(); setProfile(null); setUser(null); setRole(''); setNeedsProfile(false); }
-    catch { setError('Could not sign out. Please try again.'); }
+    try { await signOutFirebase(); setProfile(null); setUser(null); setRole(''); setNeedsProfile(false); actionToast.clear(); actionToast.success('You have signed out.'); }
+    catch { setError('Could not sign out. Please try again.'); actionToast.error('Could not sign out. Please try again.'); }
     finally { setBusy(false); }
   }
 
@@ -91,7 +113,7 @@ export default function FirebaseAccountApp() {
           <form onSubmit={finishProfile} className="mt-6 space-y-4"><div><label htmlFor="firebase-name" className="font-semibold">Full name</label><input id="firebase-name" className={inputClass} value={name} onChange={event => setName(event.target.value)} autoComplete="name" required /></div>
           <div><label htmlFor="firebase-role" className="font-semibold">I want to</label><select id="firebase-role" className={inputClass} value={role} required onChange={event => setRole(event.target.value as PublicRole | '')}><option value="" disabled>Choose a role</option><option value="RECEIVER">Receive food</option><option value="DONOR">Donate food</option><option value="RUNNER">Help as a community courier</option></select></div>
           <button disabled={busy} className="w-full rounded-xl bg-basil px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? 'Please wait…' : 'Continue'}</button></form><button type="button" onClick={() => { void signOut(); }} disabled={busy} className="mt-5 text-sm font-semibold text-basil underline">Use a different account</button></>
-        : <><h1 className="text-2xl font-bold">Sign in</h1><p className="mt-2 text-sm text-coffee-light">Connect with your community to share surplus food.</p>
+        : <><h1 className="text-2xl font-bold">{user ? 'Connect your account' : 'Sign in'}</h1><p className="mt-2 text-sm text-coffee-light">{user ? 'Your Google sign-in is complete. Connect to FoodSaver to continue.' : 'Connect with your community to share surplus food.'}</p>
           {user ? <><button type="button" onClick={() => { void retryConnection(); }} disabled={busy} className="mt-6 w-full rounded-xl bg-basil px-4 py-3 font-semibold text-white disabled:opacity-50">{busy ? 'Please wait…' : 'Retry account connection'}</button><button type="button" onClick={() => { void signOut(); }} disabled={busy} className="mt-4 text-sm font-semibold text-basil underline">Use a different account</button></>
             : <button type="button" onClick={() => { void signIn(); }} disabled={busy} className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl border border-ivory-border bg-white px-4 py-3 font-semibold text-coffee-dark hover:bg-ivory disabled:opacity-50"><span aria-hidden="true" className="font-bold text-[#4285F4]">G</span>{busy ? 'Please wait…' : 'Continue with Google'}</button>}
         </>}

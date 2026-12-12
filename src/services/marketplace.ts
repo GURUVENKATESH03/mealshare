@@ -2,6 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseClient } from './supabase.ts';
 
 export interface DonationDraft {
+  vegetarian?: boolean | null;
+  nut_free?: boolean | null;
   title: string;
   category_id: string;
   description: string;
@@ -34,7 +36,11 @@ export async function getCategories(client: Pick<SupabaseClient, 'rpc'> = getSup
 
 export async function createDonation(draft: DonationDraft, client: Pick<SupabaseClient, 'rpc'> = getSupabaseClient()): Promise<string> {
   if (!Number.isFinite(draft.latitude) || draft.latitude < -90 || draft.latitude > 90 || !Number.isFinite(draft.longitude) || draft.longitude < -180 || draft.longitude > 180) throw new Error('Invalid pickup coordinates.');
-  const { data, error } = await client.rpc('mealshare_create_donation', { details: draft });
+  let { data, error } = await client.rpc('mealshare_publish_food', { details: draft });
+  if (error?.code === 'PGRST202') {
+    if (draft.vegetarian != null || draft.nut_free != null) throw new Error('Dietary declarations are awaiting a server update. Leave them unknown to publish without declarations.');
+    ({ data, error } = await client.rpc('mealshare_create_donation', { details: draft }));
+  }
   if (error) throw error;
   if (typeof data !== 'string') throw new Error('Invalid donation response.');
   return data;
@@ -69,6 +75,7 @@ export async function reportRequestIncident(claimId: string, reason: string, cli
 }
 
 export interface ClaimSummary {
+  pickup_status?: string | null;
   can_release?: boolean;
   can_report_incident?: boolean;
   can_collect_self?: boolean;
@@ -84,6 +91,9 @@ export interface ClaimSummary {
 
 export interface RunnerJob { id: string; title: string; city: string | null }
 export interface PickupSummary {
+  pickup_latitude?: number | null;
+  pickup_longitude?: number | null;
+  arrived_at?: string | null;
   id: string;
   claim_id: string;
   title: string;
@@ -159,7 +169,8 @@ export async function clearPickupLocation(id: string, client: Pick<SupabaseClien
 }
 
 export async function getMyPickups(client: Pick<SupabaseClient, 'rpc'> = getSupabaseClient()): Promise<PickupSummary[]> {
-  const { data, error } = await client.rpc('mealshare_my_pickups');
+  let { data, error } = await client.rpc('mealshare_live_pickups');
+  if (error?.code === 'PGRST202') ({ data, error } = await client.rpc('mealshare_my_pickups'));
   if (error) throw error;
   if (!Array.isArray(data)) throw new Error('Invalid pickups response.');
   return data as PickupSummary[];
@@ -180,7 +191,8 @@ export async function confirmDelivery(id: string, client: Pick<SupabaseClient, '
 }
 
 export async function getMyClaims(client: Pick<SupabaseClient, 'rpc'> = getSupabaseClient()): Promise<ClaimSummary[]> {
-  const { data, error } = await client.rpc('mealshare_my_claims');
+  let { data, error } = await client.rpc('mealshare_live_claims');
+  if (error?.code === 'PGRST202') ({ data, error } = await client.rpc('mealshare_my_claims'));
   if (error) throw error;
   if (!Array.isArray(data)) throw new Error('Invalid requests response.');
   return data as ClaimSummary[];

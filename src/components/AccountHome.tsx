@@ -11,6 +11,10 @@ import { DonationForm } from './DonationForm.tsx';
 import { AccountOverview } from './AccountOverview.tsx';
 import { ModerationPanel } from './ModerationPanel.tsx';
 import { DonorFeedback } from './DonorFeedback.tsx';
+import { MessagesInbox } from './MessagesInbox.tsx';
+import { getInbox } from '../services/inbox.ts';
+import { getSupabaseClient } from '../services/supabase.ts';
+import { useLiveUpdates } from '../services/liveUpdates.ts';
 
 type Page = 'discover' | 'map' | 'requests' | 'messages' | 'pickups' | 'notifications' | 'donations' | 'account' | 'moderation';
 const pages: Page[] = ['discover', 'map', 'requests', 'messages', 'pickups', 'notifications', 'donations', 'account', 'moderation'];
@@ -31,6 +35,15 @@ type AccountHomeProps = {
 export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSaved, onRoleSaved }: AccountHomeProps) {
   const [revision, setRevision] = useState(0);
   const [page, setCurrentPage] = useState<Page>(pageFromHash);
+  const [unreadMessages, setUnreadMessages] = useState(0);
+  const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const { revision: liveRevision } = useLiveUpdates(['messages', 'notifications', 'activity']);
+  useEffect(() => {
+    let active = true;
+    if (profile.role !== 'ADMIN') void getInbox().then(items => { if (active) setUnreadMessages(items.reduce((sum, item) => sum + item.unread_count, 0)); }).catch(() => {});
+    void getSupabaseClient().rpc('mealshare_my_notifications').then(({ data, error }) => { if (active && !error && Array.isArray(data)) setUnreadNotifications(data.filter(item => !item.is_read).length); });
+    return () => { active = false; };
+  }, [liveRevision, revision, profile.id, profile.role]);
   useEffect(() => {
     // Remove the obsolete preference left by earlier versions of the app.
     try { window.localStorage.removeItem('mealshare-data-saver'); } catch { /* Storage may be unavailable. */ }
@@ -59,13 +72,13 @@ export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSave
         {nav('Live Map', 'map', <MapPin size={16} />)}
         {isParticipant && profile.role !== 'RUNNER' && nav(profile.role === 'DONOR' ? 'Food Requests' : 'My Requests','requests')}
         {profile.role === 'DONOR' && nav('My Donations','donations')}
-        {isParticipant && nav('Messages', 'messages')}
+        {isParticipant && <div className="flex items-center gap-1">{nav('Messages', 'messages')}{unreadMessages > 0 && <span aria-label={`${unreadMessages} unread messages`} className="rounded-full bg-basil px-2 py-0.5 text-xs font-bold text-white">{unreadMessages}</span>}</div>}
         {isParticipant && nav(profile.role === 'RUNNER' ? 'Courier Jobs' : 'Live Tracking','pickups',<Radio size={16} />)}
         {nav('Account', 'account')}
         {profile.role === 'ADMIN' && nav('Safety reports', 'moderation')}
       </nav>
-      <div className="flex items-center gap-3"><button type="button" onClick={() => setPage('notifications')} className="rounded-lg p-2 hover:bg-white" aria-label="View notifications"><Bell size={19} /></button><span className="hidden text-sm font-semibold sm:inline">{profile.full_name} <span className="ml-1 rounded bg-white px-2 py-1 text-xs text-coffee-light">{profile.role === 'RUNNER' ? 'COURIER' : profile.role}</span></span><button type="button" onClick={onSignOut} disabled={busy} className="rounded-lg border border-ivory-border bg-white px-3 py-2 text-sm font-semibold disabled:opacity-50">Sign out</button></div>
-      <label className="order-3 block w-full pb-3 md:hidden"><span className="sr-only">Navigate to</span><select value={page} onChange={event => setPage(event.target.value as Page)} className="w-full rounded-xl border border-ivory-border bg-white px-3 py-3 text-sm font-semibold text-coffee-dark"><option value="discover">Discover Food</option><option value="map">Live Map</option>{isParticipant && profile.role !== 'RUNNER' && <option value="requests">{profile.role === 'DONOR' ? 'Food Requests' : 'My Requests'}</option>}{profile.role === 'DONOR' && <option value="donations">My Donations</option>}{isParticipant && <option value="messages">Messages</option>}{isParticipant && <option value="pickups">{profile.role === 'RUNNER' ? 'Courier Jobs' : 'Live Tracking'}</option>}<option value="notifications">Notifications</option><option value="account">Account</option>{profile.role === 'ADMIN' && <option value="moderation">Safety reports</option>}</select></label>
+      <div className="flex items-center gap-3"><button type="button" onClick={() => setPage('notifications')} className="rounded-lg p-2 hover:bg-white" aria-label={`View notifications${unreadNotifications ? ` (${unreadNotifications} unread)` : ''}`}><Bell size={19} />{unreadNotifications > 0 && <span className="ml-1 rounded-full bg-basil px-1.5 py-0.5 text-xs font-bold text-white">{unreadNotifications}</span>}</button><span className="hidden text-sm font-semibold sm:inline">{profile.full_name} <span className="ml-1 rounded bg-white px-2 py-1 text-xs text-coffee-light">{profile.role === 'RUNNER' ? 'COURIER' : profile.role}</span></span><button type="button" onClick={onSignOut} disabled={busy} className="rounded-lg border border-ivory-border bg-white px-3 py-2 text-sm font-semibold disabled:opacity-50">Sign out</button></div>
+      <label className="order-3 block w-full pb-3 md:hidden"><span className="sr-only">Navigate to</span><select value={page} onChange={event => setPage(event.target.value as Page)} className="w-full rounded-xl border border-ivory-border bg-white px-3 py-3 text-sm font-semibold text-coffee-dark"><option value="discover">Discover Food</option><option value="map">Live Map</option>{isParticipant && profile.role !== 'RUNNER' && <option value="requests">{profile.role === 'DONOR' ? 'Food Requests' : 'My Requests'}</option>}{profile.role === 'DONOR' && <option value="donations">My Donations</option>}{isParticipant && <option value="messages">Messages{unreadMessages ? ` (${unreadMessages} unread)` : ''}</option>}{isParticipant && <option value="pickups">{profile.role === 'RUNNER' ? 'Courier Jobs' : 'Live Tracking'}</option>}<option value="notifications">Notifications</option><option value="account">Account</option>{profile.role === 'ADMIN' && <option value="moderation">Safety reports</option>}</select></label>
     </div>{signOutError && <p role="alert" className="mx-auto max-w-7xl px-4 pb-3 text-sm text-paprika">{signOutError}</p>}</header>
     <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-16 sm:px-8">
       {page === 'discover' && <div className="mt-6 space-y-8"><div className="relative rounded-3xl bg-[#1E1611] text-[#FAF7F2] overflow-hidden shadow-md">
@@ -123,7 +136,7 @@ export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSave
             </div><AvailableListings role={profile.role} revision={revision} onRequested={refresh} /></div>}
       {page === 'map' && <AvailableListings role={profile.role} revision={revision} onRequested={refresh} openMap={1} />}
       {page === 'requests' && <div className="py-8"><p className="text-xs font-bold uppercase tracking-widest text-amber-600">{profile.role === 'DONOR' ? 'Donor' : 'Receiver'} dashboard</p><h1 className="mt-3 text-3xl font-bold">{profile.role === 'DONOR' ? 'Food Requests' : 'My Surplus Food Requests'}</h1><p className="mt-2 text-coffee-light">Track requests and coordinate pickups with your community.</p><ClaimsPanel role={profile.role} revision={revision} onChange={refresh} /></div>}
-      {page === 'messages' && <div className="py-8"><h1 className="text-3xl font-bold">Messages</h1><p className="mt-2 text-coffee-light">Open a request or pickup to view its conversation.</p>{profile.role === 'RUNNER' ? <PickupsPanel role={profile.role} revision={revision} onChange={refresh} /> : <ClaimsPanel role={profile.role} revision={revision} onChange={refresh} />}</div>}
+      {page === 'messages' && <div className="py-8"><h1 className="text-3xl font-bold">Messages</h1><p className="mt-2 text-coffee-light">Coordinate food collections with your community.</p><MessagesInbox /></div>}
       {page === 'pickups' && <div className="py-8"><h1 className="text-3xl font-bold">{profile.role === 'RUNNER' ? 'Community Courier' : 'Live Tracking'}</h1><p className="mt-2 text-coffee-light">Manage pickups and handover verification.</p><PickupsPanel role={profile.role} revision={revision} onChange={refresh} /></div>}
       {page === 'notifications' && <div className="py-8"><h1 className="text-3xl font-bold">Notifications</h1><NotificationsPanel revision={revision} /></div>}
       {page === 'account' && <AccountOverview profile={profile} revision={revision} onNameSaved={onNameSaved} onRoleSaved={onRoleSaved} />}
@@ -132,3 +145,4 @@ export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSave
     </main><footer className="border-t border-ivory-border px-6 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center text-xs text-coffee-light">FoodSaver · Community surplus food coordination · Zero waste</footer>
   </div>;
 }
+

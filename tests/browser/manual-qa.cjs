@@ -22,6 +22,8 @@ const assert = require('node:assert/strict');
   ]) {
     const context = await browser.newContext({ viewport: scenario.viewport, geolocation: { latitude: 12.97, longitude: 77.59 }, permissions: scenario.denied ? [] : ['geolocation'] });
     const page = await context.newPage();
+    await page.route('**/src/services/liveUpdates.ts*', route => route.fulfill({ contentType: 'application/javascript', body: 'export const useLiveUpdates=()=>({revision:0,connection:"live"});' }));
+    await page.route('**/*.tile.openstreetmap.org/**', route => route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64') }));
     if (scenario.name === 'mobile') await page.addInitScript(() => {
       Object.defineProperty(navigator, 'share', { configurable: true, value: async data => { window.__sharedListing = data; } });
     });
@@ -35,7 +37,8 @@ const assert = require('node:assert/strict');
     page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
     await page.route('**/rest/v1/rpc/**', async route => {
       const name = route.request().url().split('/').pop(); calls.push(name);
-      if (name === 'mealshare_list_available') {
+      if (name === 'mealshare_discovery_preferences') return route.fulfill({ json: { vegetarian: false, nut_free: false, radius_km: 15, alerts: false, latitude: null, longitude: null } });
+      if (name === 'mealshare_live_listings') {
         if (scenario.timeout) return route.abort('timedout');
         if (scenario.delay) await new Promise(resolve => setTimeout(resolve, scenario.delay));
         if (scenario.status) return route.fulfill({ status: scenario.status, contentType: 'application/json', body: JSON.stringify({ message: 'QA error' }) });
@@ -49,7 +52,7 @@ const assert = require('node:assert/strict');
     await page.goto(`${process.env.MEALSHARE_TEST_URL || 'http://localhost:3000'}/tests/browser/harness.html`);
     if (scenario.delay) { await page.getByText('Loading listings…').waitFor(); await page.screenshot({ path: path.join(output, 'slow-loading.png'), fullPage: true }); }
     if (scenario.status || scenario.malformed || scenario.timeout) await page.getByText('Could not load available food. Please try again.').waitFor();
-    else if (!scenario.rows.length) await page.getByText('No food is available right now. Check back later for new listings.').waitFor();
+    else if (!scenario.rows.length) await page.getByText('No food is available right now. New listings will appear automatically.').waitFor();
     else await page.getByRole('heading', { name: 'QA bread' }).waitFor();
     assert.equal(await page.getByText(/Data saver/i).count(), 0);
     if (scenario.name === 'mobile' || scenario.name === 'desktop') {
@@ -130,3 +133,6 @@ const assert = require('node:assert/strict');
   }
   await browser.close();
 })().catch(error => { console.error(error); process.exit(1); });
+
+
+

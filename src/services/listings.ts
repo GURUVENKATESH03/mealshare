@@ -2,6 +2,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { getSupabaseClient } from './supabase.ts';
 
 export interface PublicListing {
+  vegetarian?: boolean | null;
+  nut_free?: boolean | null;
   supports_dropoff?: boolean;
   location_precision?: 'coarse';
   id: string;
@@ -43,7 +45,9 @@ export function getListingImageUrl(value: string | null | undefined): string | n
 }
 
 export async function getAvailableListings(client: Pick<SupabaseClient, 'rpc'> = getSupabaseClient()): Promise<PublicListing[]> {
-  const { data, error } = await client.rpc('mealshare_list_available');
+  let { data, error } = await client.rpc('mealshare_live_listings');
+  // Keep discovery usable while the additive live migration awaits deployment.
+  if (error?.code === 'PGRST202') ({ data, error } = await client.rpc('mealshare_list_available'));
   if (error) throw error;
   if (!Array.isArray(data)) throw new Error('Invalid listings response.');
   return data as PublicListing[];

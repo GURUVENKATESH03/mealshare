@@ -3,6 +3,7 @@ import { HeartHandshake } from 'lucide-react';
 import { createAuthService, type AccountProfile, type PublicRole } from './services/auth.ts';
 import { AccountHome } from './components/AccountHome.tsx';
 import { isGoogleSignInEnabled } from './services/googleAuth.ts';
+import { actionToast } from './services/actionToasts.ts';
 
 type Mode = 'signin' | 'signup';
 
@@ -57,6 +58,7 @@ export default function AccountApp() {
       await createAuthService().signInWithGoogle(`${window.location.origin}/`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start Google sign-in. Please try again.');
+      actionToast.error('Could not start Google sign-in. Please try again.');
     } finally { setBusy(false); }
   }
 
@@ -66,8 +68,10 @@ export default function AccountApp() {
       if (!role) throw new Error('Choose how you want to participate.');
       const created = await createAuthService().ensureProfile(name, role);
       setProfile(created); setNeedsProfile(false);
+      actionToast.success('Your profile is ready. Welcome to FoodSaver!');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create your profile. Please try again.');
+      actionToast.error('Could not save your profile. Please try again.');
     } finally { setBusy(false); }
   }
 
@@ -84,6 +88,7 @@ export default function AccountApp() {
         setPassword('');
         if (!result.session) {
           setMessage('Check your email to confirm your account, then return here and sign in.');
+          actionToast.success('Check your email to confirm your account.');
           setMode('signin');
           return;
         }
@@ -92,7 +97,7 @@ export default function AccountApp() {
         const result = await auth.signIn(email, password);
         setPassword('');
         const existing = await auth.getProfile();
-        if (existing) { setProfile(existing); return; }
+        if (existing) { setProfile(existing); actionToast.success('You have signed in successfully.'); return; }
         const metadata = result.user?.user_metadata;
         const requestedRole = metadata?.requested_role;
         const fullName = metadata?.full_name;
@@ -101,7 +106,9 @@ export default function AccountApp() {
         }
         setProfile(await auth.ensureProfile(fullName, requestedRole as PublicRole));
       }
+      actionToast.success('Your account is ready. Welcome to FoodSaver!');
     } catch (err) {
+      actionToast.error(mode === 'signup' ? 'Could not create your account. Please check the form.' : 'Could not sign in. Please check your details and try again.');
       setPassword('');
       // An authenticated session must not remain active when profile setup fails.
       try { await createAuthService().signOut(); } catch { /* keep the original error */ }
@@ -124,8 +131,10 @@ export default function AccountApp() {
       setProfile(null);
       setNeedsProfile(false);
       setMessage('You have signed out.');
+      actionToast.clear(); actionToast.success('You have signed out.');
     } catch {
       setError('Could not sign out. Please try again.');
+      actionToast.error('Could not sign out. Please try again.');
     } finally {
       setBusy(false);
     }

@@ -1,6 +1,6 @@
 # MealShare database changes
 
-These SQL files record changes applied directly to the Food Saver Supabase project during development. They are not registered in Supabase migration history. Before rebuilding another environment, review its existing functions and schema and use the Supabase migration workflow to generate a tracked migration; do not assume these files are a complete baseline.
+Most historical SQL files here record changes applied directly to the Food Saver Supabase project during development without registration in migration history. The newer `live_experience.sql`, `live_location_clear.sql`, and `live_claim_lock.sql` were deployed as tracked migrations `20261212105502`, `20261212110036`, and `20261212110711` after explicit approval. Before rebuilding another environment, review its existing functions and schema and use the Supabase migration workflow; do not assume these files are a complete baseline.
 
 The changes add account editing and reports, saved listings, moderation, donor listing editing and feedback, donor details in the available-listings response, and separate courier collection and delivery confirmation. `courier_delivery.sql` must precede `courier_location.sql`. All browser-facing operations use the existing identity mapping and private, authorization-checked functions.
 

@@ -1,6 +1,6 @@
 export type Coordinates = { latitude: number; longitude: number };
 
-// This preference is device-local and is never sent to the server by discovery.
+// Device-local discovery location. Nearby alerts separately save a location with explicit opt-in.
 const LOCATION_KEY = 'mealshare-location';
 
 export function parseCoordinates(latitude: string, longitude: string): Coordinates | null {

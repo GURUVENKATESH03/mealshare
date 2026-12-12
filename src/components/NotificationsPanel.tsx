@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { getSupabaseClient } from '../services/supabase.ts';
+import { useLiveUpdates } from '../services/liveUpdates.ts';
 
 interface Notification { id: string; title: string; message: string; is_read: boolean; created_at: string | null }
 
 export function NotificationsPanel({ revision }: { revision: number }) {
   const [items, setItems] = useState<Notification[]>([]);
+  const { revision: liveRevision } = useLiveUpdates(['notifications']);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   const [busy, setBusy] = useState<string | null>(null);
@@ -21,11 +23,7 @@ export function NotificationsPanel({ revision }: { revision: number }) {
       finally { if (active) setLoading(false); }
     })();
     return () => { active = false; };
-  }, [revision, refresh]);
-  useEffect(() => {
-    const timer = window.setInterval(() => setRefresh(value => value + 1), 30000);
-    return () => window.clearInterval(timer);
-  }, []);
+  }, [revision, refresh, liveRevision]);
   async function markRead(id: string) {
     setBusy(id); setError('');
     try {
