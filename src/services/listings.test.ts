@@ -27,11 +27,11 @@ test('listings service rejects malformed server responses', async () => {
   await assert.rejects(getAvailableListings(client), /Invalid listings response/);
 });
 
-test('discovery falls back only when the additive live RPC has not been deployed', async () => {
+test('discovery stays closed if the privacy contract is missing', async () => {
   const calls: string[] = [];
-  const client = { rpc: async (name: string) => { calls.push(name); return name === 'mealshare_live_listings' ? { data: null, error: { code: 'PGRST202' } } : { data: [], error: null }; } } as unknown as Pick<SupabaseClient, 'rpc'>;
-  assert.deepEqual(await getAvailableListings(client), []);
-  assert.deepEqual(calls, ['mealshare_live_listings', 'mealshare_list_available']);
+  const client = { rpc: async (name: string) => { calls.push(name); return { data: null, error: { code: 'PGRST202' } }; } } as unknown as Pick<SupabaseClient, 'rpc'>;
+  await assert.rejects(getAvailableListings(client), /Discovery is paused/);
+  assert.deepEqual(calls, ['mealshare_discovery_v2']);
   const denied = { rpc: async () => ({ data: null, error: { code: '42501', message: 'Not authorized' } }) } as unknown as Pick<SupabaseClient, 'rpc'>;
   await assert.rejects(getAvailableListings(denied), { code: '42501' });
 });

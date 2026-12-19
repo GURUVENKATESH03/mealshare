@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 import type { PublicListing } from '../services/listings.ts';
@@ -9,6 +9,7 @@ export function ListingMap({ listings, label = 'Map of available food listings',
   const container = useRef<HTMLDivElement>(null);
   const instance = useRef<L.Map | null>(null);
   const markers = useRef<L.LayerGroup | null>(null);
+  const [tilesFailed, setTilesFailed] = useState(false);
   const framed = useRef(false);
   const previousPosition = useRef('');
   useEffect(() => {
@@ -17,7 +18,7 @@ export function ListingMap({ listings, label = 'Map of available food listings',
     instance.current = map;
     markers.current = L.layerGroup().addTo(map);
     map.attributionControl.setPrefix(false);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' }).addTo(map);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>' }).on('tileerror', () => setTilesFailed(true)).addTo(map);
     map.setView([20, 0], 2);
     return () => { map.remove(); instance.current = null; markers.current = null; framed.current = false; previousPosition.current = ''; };
   }, []);
@@ -55,5 +56,5 @@ export function ListingMap({ listings, label = 'Map of available food listings',
     }
     previousPosition.current = positionKey;
   }, [listings, position, now]);
-  return <div ref={container} role="region" aria-label={label} className="relative z-0 mt-3 h-[min(75dvh,800px)] w-full rounded-2xl border border-ivory-border" />;
+  return <>{tilesFailed && <p role="status" className="mt-2 text-sm">Map tiles could not load. You can still use the text details on this page.</p>}<div ref={container} role="region" aria-label={label} className="relative z-0 mt-3 h-[min(75dvh,800px)] w-full rounded-2xl border border-ivory-border" /></>;
 }

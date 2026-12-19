@@ -45,9 +45,8 @@ export function getListingImageUrl(value: string | null | undefined): string | n
 }
 
 export async function getAvailableListings(client: Pick<SupabaseClient, 'rpc'> = getSupabaseClient()): Promise<PublicListing[]> {
-  let { data, error } = await client.rpc('mealshare_live_listings');
-  // Keep discovery usable while the additive live migration awaits deployment.
-  if (error?.code === 'PGRST202') ({ data, error } = await client.rpc('mealshare_list_available'));
+  const { data, error } = await client.rpc('mealshare_discovery_v2');
+  if (error?.code === 'PGRST202') throw new Error('Discovery is paused until private pickup locations are protected.');
   if (error) throw error;
   if (!Array.isArray(data)) throw new Error('Invalid listings response.');
   return data as PublicListing[];

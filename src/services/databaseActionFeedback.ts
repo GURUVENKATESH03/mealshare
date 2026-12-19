@@ -6,7 +6,7 @@ const actions: Record<string, Feedback> = {
   mealshare_update_account: { success: 'Your save was successful.', error: 'Could not save your profile. Please try again.' },
   mealshare_save_discovery_preferences: { success: 'Your preferences were saved.', error: 'Could not save your preferences. Please try again.' },
   mealshare_switch_public_role: { success: 'Your account role was updated.', error: 'Could not change your role. Please try again.' },
-  mealshare_publish_food: { success: 'Your food listing was published.', error: 'Could not publish your listing. Please try again.' },
+  mealshare_publish_food_v2: { success: 'Your food listing was published.', error: 'Could not publish your listing. Please try again.' },
   mealshare_create_donation: { success: 'Your food listing was published.', error: 'Could not publish your listing. Please try again.' },
   mealshare_edit_donation: { success: 'Your listing was updated.', error: 'Could not update your listing. Please try again.' },
   mealshare_cancel_donation: { success: 'Your listing was cancelled.', error: 'Could not cancel your listing. Please try again.' },

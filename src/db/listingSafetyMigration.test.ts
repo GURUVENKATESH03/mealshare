@@ -39,6 +39,43 @@ function draft() {
   };
 }
 
+test('an isolated synthetic restore preserves the approved pickup and its access restrictions', async () => {
+  const db = await database();
+  let restored: PGlite | undefined;
+  try {
+    await db.exec(await readFile(new URL('../../migrations/review/pilot_pickup_privacy.sql', import.meta.url), 'utf8'));
+    await db.exec("set mealshare.test_identity='donor'");
+    const item = { ...draft(), pickup_start: new Date(Date.now() - 60_000).toISOString() };
+    await db.query('select mealshare_private.mealshare_create_donation($1::jsonb)', [JSON.stringify(item)]);
+    await db.exec("set mealshare.test_identity='receiver'; select mealshare_private.claim_for_pickup(1,'SELF')");
+    await db.exec("set mealshare.test_identity='donor'; select mealshare_private.review_claim(1,'APPROVE')");
+    await db.exec("set mealshare.test_identity='receiver'; select mealshare_private.start_pickup(1)");
+    const snapshot = await db.dumpDataDir();
+    restored = await PGlite.create({ loadDataDir: snapshot });
+    for (const instance of [db, restored]) {
+      const pickups = () => instance.query<{list: Record<string, unknown>[]}>('select public.mealshare_pickups_v2() as list');
+      await instance.exec("set mealshare.test_identity='other-receiver'");
+      assert.deepEqual((await pickups()).rows[0].list, []);
+      await instance.exec("set mealshare.test_identity='receiver'");
+      const [active] = (await pickups()).rows[0].list;
+      assert.equal(active.pickup_address, item.pickup_address);
+      assert.equal(active.pickup_latitude, item.latitude);
+      assert.equal(active.can_share_location, false);
+      await assert.rejects(instance.exec('update public.pickup_tracking set receiver_latitude=12'), /tracking is paused/);
+      await instance.exec("update public.donation_requests set status='COMPLETED'");
+      const [closed] = (await pickups()).rows[0].list;
+      assert.equal(closed.pickup_address, null);
+      assert.equal(closed.pickup_latitude, null);
+      assert.equal(closed.verification_code, null);
+      const access = await instance.query("select has_table_privilege('authenticated','mealshare_private.listing_safety_details','select') as allowed");
+      assert.deepEqual(access.rows, [{ allowed: false }]);
+    }
+  } finally {
+    if (restored) await restored.close();
+    await db.close();
+  }
+});
+
 test('structured safety details are saved atomically with a donor listing', async () => {
   const db = await database();
   try {

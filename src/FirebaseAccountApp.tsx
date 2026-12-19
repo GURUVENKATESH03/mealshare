@@ -58,12 +58,12 @@ export default function FirebaseAccountApp() {
       catch (cause) {
         console.error('FoodSaver Google sign-in failed', loginErrorDetails(cause));
         setError(googleSignInError(cause));
-        actionToast.error(googleSignInError(cause));
+
         return;
       }
       setUser(current);
       try { await resolve(current); actionToast.success('Google sign-in successful.'); }
-      catch (cause) { connectionFailed(cause); actionToast.error(accountConnectionError(cause)); }
+      catch (cause) { connectionFailed(cause); }
     } finally { setBusy(false); }
   }
 
@@ -78,7 +78,7 @@ export default function FirebaseAccountApp() {
     } catch (err) {
       console.error('FoodSaver profile setup failed', loginErrorDetails(err));
       setError('Could not save your profile. Please check your details and try again.');
-      actionToast.error('Could not save your profile. Please try again.');
+
     } finally { setBusy(false); }
   }
 
@@ -87,18 +87,18 @@ export default function FirebaseAccountApp() {
     setBusy(true);
     setError('');
     try { await resolve(user); actionToast.success('Your account is connected.'); }
-    catch (cause) { connectionFailed(cause); actionToast.error(accountConnectionError(cause)); }
+    catch (cause) { connectionFailed(cause); }
     finally { setBusy(false); }
   }
 
   async function signOut() {
     setBusy(true); setError('');
     try { await signOutFirebase(); setProfile(null); setUser(null); setRole(''); setNeedsProfile(false); actionToast.clear(); actionToast.success('You have signed out.'); }
-    catch { setError('Could not sign out. Please try again.'); actionToast.error('Could not sign out. Please try again.'); }
+    catch { setError('Could not sign out. Please try again.'); }
     finally { setBusy(false); }
   }
 
-  if (profile) return <AccountHome profile={profile} busy={busy} signOutError={error}
+  if (profile) return <AccountHome key={profile.id + profile.role} profile={profile} busy={busy} signOutError={error}
     onNameSaved={full_name => setProfile(current => current && { ...current, full_name })}
     onRoleSaved={role => setProfile(current => current && { ...current, role })}
     onSignOut={() => { void signOut(); }} />;

@@ -8,6 +8,9 @@ async function makeDatabase() {
   const db = new PGlite();
   await db.exec(`
     create schema mealshare_private;
+    create role anon; create role authenticated;
+    create function public.mealshare_live_listings() returns jsonb language plpgsql as $$
+      begin return public.mealshare_list_available(); end $$;
     create function mealshare_private.current_identity_id() returns text language sql stable as $$
       select nullif(current_setting('mealshare.test_identity', true), '')
     $$;
@@ -39,18 +42,19 @@ test('discovery returns coarse coordinates, never exact coordinates or pickup ad
   const db = await makeDatabase();
   try {
     await db.exec("set mealshare.test_identity = 'receiver'");
-    const { rows } = await db.query<{ listings: Array<Record<string, unknown>> }>('select mealshare_private.mealshare_list_available() as listings');
+    const { rows } = await db.query<{ listings: Array<Record<string, unknown>> }>('select public.mealshare_discovery_v2() as listings');
     const [listing] = rows[0].listings;
+    assert.equal(listing.supports_dropoff, false);
     assert.equal(listing.latitude, 12.97);
     assert.equal(listing.longitude, 77.59);
     assert.equal('pickup_address' in listing, false);
     assert.equal(listing.donor_name, 'Pantry');
     await db.exec("insert into mealshare_private.listing_safety_details values (1, now()-interval '2 hours', now()-interval '1 hour', 'UTC')");
-    const closed = await db.query<{ listings: unknown[] }>('select mealshare_private.mealshare_list_available() as listings');
+    const closed = await db.query<{ listings: unknown[] }>('select public.mealshare_discovery_v2() as listings');
     assert.deepEqual(closed.rows[0].listings, []);
     await db.exec('delete from mealshare_private.listing_safety_details');
     await db.exec("update public.donations set expiry_time=now() - interval '1 second'");
-    const expired = await db.query<{ listings: unknown[] }>('select mealshare_private.mealshare_list_available() as listings');
+    const expired = await db.query<{ listings: unknown[] }>('select public.mealshare_discovery_v2() as listings');
     assert.deepEqual(expired.rows[0].listings, []);
   } finally { await db.close(); }
 });

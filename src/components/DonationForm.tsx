@@ -1,9 +1,11 @@
+import { usePilotCapabilities } from '../services/pilotCapabilities.ts';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { createDonation, getCategories, type FoodCategory } from '../services/marketplace.ts';
 import { formatFoodSafetyDetails, validatePickupWindow } from '../domain/foodSafety.ts';
 import { parseCoordinates } from '../services/location.ts';
 
 export function DonationForm({ onCreated }: { onCreated: () => void }) {
+  const { publishing } = usePilotCapabilities();
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
@@ -51,6 +53,7 @@ export function DonationForm({ onCreated }: { onCreated: () => void }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!publishing) return;
     const form = event.currentTarget;
     const fields = new FormData(form);
     const get = (name: string) => String(fields.get(name) ?? '').trim();
@@ -71,6 +74,7 @@ export function DonationForm({ onCreated }: { onCreated: () => void }) {
   }
   return <section className="mt-8" aria-labelledby="donation-heading">
     <h2 id="donation-heading" className="text-xl font-bold">Share food</h2>
+    {!publishing && <p role="status">Publishing is paused until the server can save food safety and pickup details.</p>}
     <form onSubmit={submit} className="mt-3 space-y-3">
       <label className="block text-sm font-semibold">Title<input className={input} name="title" maxLength={160} required /></label>
       <label className="block text-sm font-semibold">Category<select className={input} name="category_id" defaultValue="" required><option value="" disabled>{categoriesLoading ? 'Loading categories…' : 'Choose a category'}</option>{categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
@@ -92,7 +96,7 @@ export function DonationForm({ onCreated }: { onCreated: () => void }) {
       <label className="block text-sm font-semibold">Food image URL (optional)<input className={input} name="image_url" type="url" placeholder="https://…" /></label>
       <label className="flex items-start gap-2 text-sm"><input className="mt-1" type="checkbox" name="handling_acknowledged" required /><span>I have described the food and its storage honestly. I understand that FoodSaver does not inspect or certify food.</span></label>
       {error && <p role="alert" className="text-sm text-paprika">{error}</p>}{message && <p role="status" className="text-sm text-basil">{message}</p>}
-      <button className="rounded-xl bg-marigold px-4 py-2 font-semibold text-white disabled:opacity-50" disabled={busy || categoriesLoading || categories.length === 0}>{busy ? 'Publishing…' : 'Publish food'}</button>
+      <button className="rounded-xl bg-marigold px-4 py-2 font-semibold text-white disabled:opacity-50" disabled={!publishing || busy || categoriesLoading || categories.length === 0}>{busy ? 'Publishing…' : 'Publish food'}</button>
     </form>
   </section>;
 }

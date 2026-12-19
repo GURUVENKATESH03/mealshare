@@ -1,3 +1,4 @@
+import { usePilotCapabilities } from '../services/pilotCapabilities.ts';
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react';
 import { clearPickupLocation, confirmDelivery, getMyClaims, getMyPickups, getRunnerJobs, recoverPickup, renewPickupCode, startPickup, updatePickupLocation, verifyPickup, type ClaimSummary, type PickupRecoveryAction, type PickupSummary, type RunnerJob } from '../services/marketplace.ts';
 import { ClaimChat } from './ClaimChat.tsx';
@@ -15,6 +16,7 @@ function hasFreshLocation(pickup: PickupSummary, now: number) {
 }
 
 export function PickupsPanel({ role, revision, onChange }: { role: string; revision: number; onChange: () => void }) {
+  const capabilities = usePilotCapabilities();
   const [pickups, setPickups] = useState<PickupSummary[]>([]);
   const [jobs, setJobs] = useState<RunnerJob[]>([]);
   const [readyClaims, setReadyClaims] = useState<ClaimSummary[]>([]);
@@ -198,15 +200,15 @@ export function PickupsPanel({ role, revision, onChange }: { role: string; revis
         {pickup.pickup_status === 'DELIVERED' && <p className="mt-1 text-sm text-coffee-light">Delivery was confirmed by the receiver.</p>}
         {pickup.dropoff_address && <p className="mt-2 text-sm">Drop-off address: {pickup.dropoff_address}</p>}
         {pickup.needs_follow_up && <p className="mt-2 text-sm text-paprika">Delivery has been awaiting confirmation for over 24 hours. Report an issue if you need help.</p>}
-        {(pickup.can_release || pickup.can_unassign) && <div className="mt-2 text-sm">
+        {capabilities.recovery && (pickup.can_release || pickup.can_unassign) && <div className="mt-2 text-sm">
           {recovery?.id === pickup.id ? <>
             <p>{recovery.action === 'UNASSIGN' ? 'Leave this pickup? The donor and receiver will be notified.' : 'Release this reservation? The other participants will be notified.'}</p>
             <button type="button" disabled={busy} onClick={() => { void recover(pickup.claim_id, recovery.action); }} className="mr-3 font-semibold text-paprika underline disabled:opacity-50">Confirm</button>
             <button type="button" disabled={busy} onClick={() => setRecovery(null)} className="underline">Keep pickup</button>
           </> : <button type="button" onClick={() => setRecovery({ id: pickup.id, action: pickup.can_unassign ? 'UNASSIGN' : 'RELEASE' })} className="font-semibold text-paprika underline">{pickup.can_unassign ? 'Leave pickup' : 'Release reservation'}</button>}
         </div>}
-        {pickup.can_reset_code && <button type="button" disabled={busy} onClick={() => { void recover(pickup.claim_id, 'RESET_CODE'); }} className="mt-2 block text-sm font-semibold text-basil underline disabled:opacity-50">Replace locked code</button>}
-        {pickup.can_report_incident && <RequestIncident claimId={pickup.claim_id} />}
+        {capabilities.recovery && pickup.can_reset_code && <button type="button" disabled={busy} onClick={() => { void recover(pickup.claim_id, 'RESET_CODE'); }} className="mt-2 block text-sm font-semibold text-basil underline disabled:opacity-50">Replace locked code</button>}
+        {capabilities.incidents && pickup.can_report_incident && <RequestIncident claimId={pickup.claim_id} />}
         {pickup.pickup_status === 'COLLECTED' && role === 'RECEIVER' && <button type="button" disabled={busy} onClick={() => { void confirmReceipt(pickup.id); }} className="mt-2 rounded-lg bg-basil px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">Confirm food received</button>}
         {hasFreshLocation(pickup, currentTime) && pickup.last_location_update && pickup.latitude !== null && pickup.longitude !== null && <p className="mt-1 text-sm">Location: {pickup.latitude.toFixed(5)}, {pickup.longitude.toFixed(5)} · updated {new Date(pickup.last_location_update).toLocaleString()}</p>}
         {pickup.can_clear_location && pickup.can_share_location && (sharingId === pickup.id ? <button type="button" onClick={stopSharing} className="mt-2 block text-sm font-semibold text-basil underline">Stop sharing location</button> : <button type="button" disabled={Boolean(sharingId || clearing || clearRetry)} onClick={() => startSharing(pickup.id)} className="mt-2 block text-sm font-semibold text-basil underline disabled:opacity-50">Share my live location</button>)}

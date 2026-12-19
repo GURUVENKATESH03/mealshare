@@ -42,8 +42,10 @@ test('live experience isolates participants, handles unread races, and matches a
     for (const declaration of ['null', 'true']) await db.query(`select public.mealshare_publish_food('{"title":"Food","latitude":12,"longitude":77,"vegetarian":${declaration},"nut_free":${declaration}}')`);
     assert.deepEqual((await db.query('select user_id from notifications where type=\'FOOD_NEARBY\'')).rows, [{ user_id: 2 }]);
     await db.exec(`insert into donation_requests(id,donation_id,receiver_id,runner_id) values(10,2,2,3); insert into conversations values(20,2,1,2); insert into pickup_tracking(id,donation_request_id,otp_holder_id,pickup_status,receiver_latitude,receiver_longitude,last_location_update) values(30,10,3,'EN_ROUTE',12,77,now()); insert into messages(conversation_id,sender_id,message,sent_at) values(20,1,'Hello',now());`);
-    await assert.rejects(db.query("insert into donation_requests(id,donation_id,receiver_id) values(11,2,4)"), /already has an active request/);
-    assert.ok(!(await db.query<{result:{id:string}[]}>('select public.mealshare_live_listings() result')).rows[0].result.some(item => item.id === '2'));
+    await assert.rejects(db.query("insert into donation_requests(id,donation_id,receiver_id) values(11,2,2)"), /already has an active request/);
+    await db.exec("insert into donation_requests(id,donation_id,receiver_id) values(12,2,4)");
+    assert.ok((await db.query<{result:{id:string}[]}>('select public.mealshare_live_listings() result')).rows[0].result.some(item => item.id === '2'));
+    await db.exec('delete from donation_requests where id=12');
     await db.exec('begin');
     await db.exec("update donation_requests set status='CANCELLED' where id=10");
     assert.ok((await db.query<{result:{id:string}[]}>('select public.mealshare_live_listings() result')).rows[0].result.some(item => item.id === '2'));

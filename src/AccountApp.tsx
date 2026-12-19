@@ -58,7 +58,7 @@ export default function AccountApp() {
       await createAuthService().signInWithGoogle(`${window.location.origin}/`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start Google sign-in. Please try again.');
-      actionToast.error('Could not start Google sign-in. Please try again.');
+
     } finally { setBusy(false); }
   }
 
@@ -71,7 +71,7 @@ export default function AccountApp() {
       actionToast.success('Your profile is ready. Welcome to FoodSaver!');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not create your profile. Please try again.');
-      actionToast.error('Could not save your profile. Please try again.');
+
     } finally { setBusy(false); }
   }
 
@@ -88,7 +88,6 @@ export default function AccountApp() {
         setPassword('');
         if (!result.session) {
           setMessage('Check your email to confirm your account, then return here and sign in.');
-          actionToast.success('Check your email to confirm your account.');
           setMode('signin');
           return;
         }
@@ -108,7 +107,7 @@ export default function AccountApp() {
       }
       actionToast.success('Your account is ready. Welcome to FoodSaver!');
     } catch (err) {
-      actionToast.error(mode === 'signup' ? 'Could not create your account. Please check the form.' : 'Could not sign in. Please check your details and try again.');
+
       setPassword('');
       // An authenticated session must not remain active when profile setup fails.
       try { await createAuthService().signOut(); } catch { /* keep the original error */ }
@@ -131,10 +130,10 @@ export default function AccountApp() {
       setProfile(null);
       setNeedsProfile(false);
       setMessage('You have signed out.');
-      actionToast.clear(); actionToast.success('You have signed out.');
+      actionToast.clear();
     } catch {
       setError('Could not sign out. Please try again.');
-      actionToast.error('Could not sign out. Please try again.');
+
     } finally {
       setBusy(false);
     }
@@ -142,7 +141,7 @@ export default function AccountApp() {
 
   const inputClass = 'mt-1 w-full rounded-xl border border-ivory-border bg-white px-3 py-2 text-coffee-dark focus:outline-2 focus:outline-offset-2 focus:outline-basil';
 
-  if (profile) return <AccountHome profile={profile} busy={busy} signOutError={error}
+  if (profile) return <AccountHome key={profile.id + profile.role} profile={profile} busy={busy} signOutError={error}
     onNameSaved={full_name => setProfile(current => current && { ...current, full_name })}
     onRoleSaved={role => setProfile(current => current && { ...current, role })}
     onSignOut={() => { void signOut(); }} />;
@@ -184,6 +183,7 @@ export default function AccountApp() {
                 <div><label htmlFor="account-password" className="font-semibold">Password</label><input id="account-password" type="password" className={inputClass} value={password} onChange={e => setPassword(e.target.value)} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} required /></div>
                 <button type="submit" disabled={busy} className="w-full rounded-xl bg-basil px-4 py-3 font-semibold text-white hover:bg-basil-hover disabled:opacity-50">{busy ? 'Please wait…' : mode === 'signin' ? 'Sign in' : 'Create account'}</button>
               </form>
+              {mode === 'signin' && import.meta.env.VITE_EMAIL_RECOVERY_ENABLED === 'true' && <a href="?account=recover" className="mt-4 block text-sm font-semibold text-basil underline">Forgot your password?</a>}
               <button type="button" className="mt-5 text-sm font-semibold text-basil underline underline-offset-4" onClick={() => { setMode(mode === 'signin' ? 'signup' : 'signin'); setError(''); setMessage(''); setPassword(''); }}>
                 {mode === 'signin' ? 'New here? Create an account' : 'Already have an account? Sign in'}
               </button>

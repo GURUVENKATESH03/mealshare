@@ -37,8 +37,9 @@ const assert = require('node:assert/strict');
     page.on('console', msg => { if (msg.type() === 'error') errors.push(msg.text()); });
     await page.route('**/rest/v1/rpc/**', async route => {
       const name = route.request().url().split('/').pop(); calls.push(name);
+      if (name === 'mealshare_pilot_capabilities_v1') return route.fulfill({ json: { role_switch: true } });
       if (name === 'mealshare_discovery_preferences') return route.fulfill({ json: { vegetarian: false, nut_free: false, radius_km: 15, alerts: false, latitude: null, longitude: null } });
-      if (name === 'mealshare_live_listings') {
+      if (name === 'mealshare_discovery_v2') {
         if (scenario.timeout) return route.abort('timedout');
         if (scenario.delay) await new Promise(resolve => setTimeout(resolve, scenario.delay));
         if (scenario.status) return route.fulfill({ status: scenario.status, contentType: 'application/json', body: JSON.stringify({ message: 'QA error' }) });

@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import type { AccountProfile } from '../services/auth.ts';
 import { getMyClaims, getMyPickups } from '../services/marketplace.ts';
 import { getSupabaseClient } from '../services/supabase.ts';
+import { usePilotCapabilities } from '../services/pilotCapabilities.ts';
 import { DiscoveryPreferences } from './DiscoveryPreferences.tsx';
 
 type Details = { full_name: string; city: string | null; organization_name: string | null; phone_number: string | null };
@@ -15,9 +16,10 @@ export function AccountOverview({ profile, revision, onNameSaved, onRoleSaved }:
   const [saving, setSaving] = useState(false);
   const [switching, setSwitching] = useState(false);
   const [roleMessage, setRoleMessage] = useState('');
-  const roleSwitchEnabled = import.meta.env.VITE_ROLE_SWITCH_ENABLED === 'true';
+  const capabilities = usePilotCapabilities();
+  const roleSwitchEnabled = capabilities.roleSwitch && import.meta.env.VITE_ROLE_SWITCH_ENABLED === 'true';
   async function switchRole() {
-    if (profile.role !== 'DONOR' && profile.role !== 'RECEIVER') return;
+    if (!roleSwitchEnabled || (profile.role !== 'DONOR' && profile.role !== 'RECEIVER')) return;
     const next = profile.role === 'DONOR' ? 'RECEIVER' : 'DONOR';
     setSwitching(true); setRoleMessage('');
     try {
