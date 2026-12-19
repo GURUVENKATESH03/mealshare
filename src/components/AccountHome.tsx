@@ -1,3 +1,4 @@
+import heroImage from '../assets/images/hero_surplus_food_1792770776138.jpg';
 import { useEffect, useState, type ReactNode } from 'react';
 import { RecoveryBoundary } from './RecoveryBoundary.tsx';
 import { SafetyContact } from './SafetyContact.tsx';
@@ -92,7 +93,59 @@ export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSave
     </div>{signOutError && <p role="alert" className="mx-auto max-w-7xl px-4 pb-3 text-sm text-paprika">{signOutError}</p>}</header>
     <main className="mx-auto w-full max-w-7xl flex-1 px-4 pb-16 sm:px-8">
       <RecoveryBoundary key={page} message="This page could not load. You can retry it or choose another page.">
-      {page === 'discover' && <AvailableListings role={profile.role} revision={revision} onRequested={refresh} />}
+      {page === 'discover' && <div className="mt-6 space-y-8"><div className="relative rounded-3xl bg-[#1E1611] text-[#FAF7F2] overflow-hidden shadow-md">
+              <div className="grid grid-cols-1 lg:grid-cols-12 items-stretch">
+                <div className="lg:col-span-7 p-5 sm:p-10 lg:p-12 flex flex-col justify-center">
+                  <div className="flex items-center gap-2 text-xs font-mono uppercase tracking-wider text-[#D97706] mb-3 font-semibold">
+                    <span>Zero Food Waste</span>
+                    <span aria-hidden="true">·</span>
+                    <span>Community Food Sharing</span>
+                  </div>
+
+                  <h1 className="font-display font-extrabold text-2xl sm:text-4xl lg:text-5xl tracking-tight text-white leading-[1.15]" style={{ textWrap: 'balance' }}>
+                    Rescue Edible Surplus Food. Feed Communities.
+                  </h1>
+
+                  <p className="mt-4 text-sm sm:text-base text-[#D5C9B5] leading-relaxed max-w-xl">
+                    FoodSaver connects people with surplus food to local receivers and food pantries. Discover available food and coordinate collection with your community.
+                  </p>
+
+                  <div className="mt-5 sm:mt-8 flex flex-wrap items-center gap-3">
+                    <button
+                      onClick={() => setPage('map')}
+                      className="px-5 py-2.5 rounded-xl bg-[#D97706] hover:bg-[#B45309] text-white text-xs font-semibold shadow-xs transition-colors flex items-center gap-2"
+                    >
+                      <MapPin className="w-4 h-4" />
+                      Explore Live Map
+                    </button>
+
+                    {profile.role === 'DONOR' ? (
+                      <button
+                        onClick={() => setPage('donations')}
+                        className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold border border-white/20 transition-colors"
+                      >
+                        + Post Surplus Food
+                      </button>
+                    ) : (
+                      <button
+                        onClick={() => {
+                          const el = document.getElementById('available-heading');
+                          el?.scrollIntoView({ behavior: 'smooth' });
+                        }}
+                        className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold border border-white/20 transition-colors"
+                      >
+                        Browse Available Food
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="lg:col-span-5 relative min-h-[160px] sm:min-h-[260px] lg:min-h-full">
+                  <img src={heroImage} alt="Community food rescue with fresh bakery and produce crates" className="absolute inset-0 h-full w-full object-cover" />
+                  <div className="absolute inset-0 bg-gradient-to-t lg:bg-gradient-to-r from-[#1E1611] via-transparent to-transparent opacity-80" />
+                </div>
+              </div>
+            </div><AvailableListings role={profile.role} revision={revision} onRequested={refresh} /></div>}
       {page === 'map' && <AvailableListings role={profile.role} revision={revision} onRequested={refresh} openMap={1} />}
       {page === 'requests' && <div className="py-8"><p className="text-xs font-bold uppercase tracking-widest text-amber-600">{profile.role === 'DONOR' ? 'Donor' : 'Receiver'} dashboard</p><h1 className="mt-3 text-3xl font-bold">{profile.role === 'DONOR' ? 'Food Requests' : 'My Surplus Food Requests'}</h1><p className="mt-2 text-coffee-light">Track requests and coordinate pickups with your community.</p><ClaimsPanel role={profile.role} revision={revision} onChange={refresh} /></div>}
       {page === 'messages' && <div className="py-8"><h1 className="text-3xl font-bold">Messages</h1><p className="mt-2 text-coffee-light">Coordinate food collections with your community.</p><MessagesInbox /></div>}
@@ -102,7 +155,7 @@ export function AccountHome({ profile, busy, signOutError, onSignOut, onNameSave
       {page === 'moderation' && profile.role === 'ADMIN' && <ModerationPanel />}
       {page === 'donations' && profile.role === 'DONOR' && <div className="py-8"><h1 className="text-3xl font-bold">My Donations</h1><DonorListings revision={revision} onChange={refresh} /><DonationForm onCreated={refresh} /><DonorFeedback revision={revision} /></div>}
       </RecoveryBoundary>
-    </main><SafetyContact /><footer className="border-t border-ivory-border px-6 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center text-xs text-coffee-light">FoodSaver · Community surplus food coordination · Zero waste</footer>
+    </main><footer className="border-t border-ivory-border px-6 pt-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] text-center text-xs text-coffee-light"><SafetyContact /> FoodSaver · Community surplus food coordination · Zero waste</footer>
   </div>;
 }
 

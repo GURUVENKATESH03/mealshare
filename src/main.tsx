@@ -17,5 +17,4 @@ createRoot(document.getElementById('root')!).render(practice
   : recoveryEnabled && (account === 'reset' || account === 'recover')
     ? <Suspense fallback={<p role="status">Loading recovery…</p>}><PasswordRecovery reset={account === 'reset'} /></Suspense>
     : <>{import.meta.env.VITE_AUTH_PROVIDER === 'firebase' ? <FirebaseAccountApp /> : <AccountApp />}
-    <footer className="mx-auto max-w-7xl px-4 py-4"><a href="?practice=pickup" className="text-sm font-semibold text-basil underline">Practice a pickup</a></footer>
     <ActionToaster /></>);
