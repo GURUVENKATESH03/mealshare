@@ -19,13 +19,13 @@ async function makeDatabase() {
     create table public.food_categories(id bigint primary key, category_name text);
     create table public.donations(id bigint primary key, donor_id bigint references public.profiles(id), title text, description text, category_id bigint references public.food_categories(id), quantity integer, quantity_unit text, city text, image_url text, latitude double precision, longitude double precision, expiry_time timestamp without time zone, status text);
     create table public.ratings(id bigint primary key, donor_id bigint references public.profiles(id), rating integer);
-    create table mealshare_private.listing_safety_details(donation_id bigint primary key references public.donations(id), pickup_start timestamptz, pickup_end timestamptz, time_zone text);
+    grant usage on schema mealshare_private to anon, authenticated;
     insert into public.profiles values (1, 'Receiver', null, true, false), (2, 'Donor', 'Pantry', true, false);
     insert into mealshare_private.identity_links values ('receiver', 1);
     insert into public.food_categories values (1, 'Produce');
     insert into public.donations values (1,2,'Food','Description',1,2,'boxes','Town',null,12.971623,77.594612,now() + interval '1 day','AVAILABLE');
   `);
-  await db.exec(await readFile(new URL('../../scripts/coarse_listing_location.sql', import.meta.url), 'utf8'));
+  await db.exec(await readFile(new URL('../../supabase/migrations/20261220151818_private_discovery_v2.sql', import.meta.url), 'utf8'));
   return db;
 }
 
@@ -49,7 +49,16 @@ test('discovery returns coarse coordinates, never exact coordinates or pickup ad
     assert.equal(listing.longitude, 77.59);
     assert.equal('pickup_address' in listing, false);
     assert.equal(listing.donor_name, 'Pantry');
-    await db.exec("insert into mealshare_private.listing_safety_details values (1, now()-interval '2 hours', now()-interval '1 hour', 'UTC')");
+    await db.exec('set role authenticated');
+    for (const rpc of ['mealshare_list_available', 'mealshare_live_listings', 'mealshare_discovery_v2']) {
+      const result = await db.query(`select public.${rpc}() as listings`);
+      assert.deepEqual(result.rows, rows);
+    }
+    await assert.rejects(db.query('select * from mealshare_private.listing_safety_details'), /permission denied/);
+    await db.exec('reset role');
+    await db.exec(`insert into mealshare_private.listing_safety_details
+      (donation_id, food_type, allergens, storage_instructions, pickup_start, pickup_end, time_zone, handling_acknowledged_at)
+      values (1, 'Packaged', 'Wheat', 'Keep dry', now()-interval '2 hours', now()-interval '1 hour', 'UTC', now())`);
     const closed = await db.query<{ listings: unknown[] }>('select public.mealshare_discovery_v2() as listings');
     assert.deepEqual(closed.rows[0].listings, []);
     await db.exec('delete from mealshare_private.listing_safety_details');
